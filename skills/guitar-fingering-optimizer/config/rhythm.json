@@ -1,0 +1,11 @@
+{
+  "difficulty": "intermediate",
+  "style": "j-rock",
+  "role": "rhythm",
+  "target": 5,
+  "span": 3,
+  "cross": 4,
+  "skip": 18,
+  "timbre": 0.9,
+  "open": false
+}

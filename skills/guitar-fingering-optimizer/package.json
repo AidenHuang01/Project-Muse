@@ -1,0 +1,15 @@
+{
+ "name": "guitar-fingering-optimizer",
+ "version": "1.0.0",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "tab": "tsx scripts/cli.ts",
+  "test": "tsx --test tests/*.test.ts",
+  "validate": "tsx scripts/cli.ts validate"
+ },
+ "dependencies": {
+  "@coderline/alphatab": "1.9.0",
+  "tsx": "4.23.16"
+ }
+}

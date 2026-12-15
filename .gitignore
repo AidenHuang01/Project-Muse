@@ -1,0 +1,10 @@
+node_modules
+dist
+.library
+.local
+test-results
+playwright-report
+*.gp
+*.gp[34578x]
+public/font
+public/soundfont

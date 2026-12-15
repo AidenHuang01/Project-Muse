@@ -1,0 +1,10 @@
+{
+  "difficulty": "intermediate",
+  "style": "anime-rock",
+  "role": "lead",
+  "keep": false,
+  "target": 9,
+  "span": 3,
+  "speed": 1.4,
+  "timbre": 0.45
+}

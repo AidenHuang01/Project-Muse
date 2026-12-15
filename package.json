@@ -1,0 +1,33 @@
+{
+  "name": "muse-tab-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "start": "npm run dev -- --open",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "tab": "tsx src/cli.ts",
+    "test": "tsx --test tests/*.test.ts skills/guitar-fingering-optimizer/tests/*.test.ts",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@coderline/alphatab": "^1.9.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@phosphor-icons/react": "^2.1.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@coderline/alphatab-vite": "^1.9.0",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "5.9",
+    "vite": "^7.3.8"
+  }
+}

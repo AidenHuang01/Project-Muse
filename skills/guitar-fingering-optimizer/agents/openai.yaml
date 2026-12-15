@@ -1,0 +1,4 @@
+interface:
+  display_name: "Guitar Fingering Optimizer"
+  short_description: "Optimize electric guitar fingerings in Guitar Pro"
+  default_prompt: "Use $guitar-fingering-optimizer to improve electric guitar positions in my Guitar Pro score and verify the exported take."
