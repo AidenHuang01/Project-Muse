@@ -1,8 +1,10 @@
 import { check, scope, where, protectedReason, type Range, type Score, type Beat, type Note } from './score'
 import { settings, phrasing, type Options, type Phrase } from './config'
+import { gripKey, pattern, riffBlocks, strums, type Pattern } from './patterns'
 import { assign, grip, type Fingering } from './hand'
 export { settings, defaults, type Options } from './config'
 type Shape = {
+  key: string
   notes: Fingering[]
   low: number
   high: number
@@ -13,6 +15,9 @@ type Shape = {
   barre: number
 }
 type Frame = {
+  continueGrip?: boolean
+  pattern?: string
+  sharedPosition?: number
   beat: Beat
   old: Shape
   choices: Shape[]
@@ -48,7 +53,7 @@ function shape(notes: Fingering[], orig: Note[], o: Options): Shape {
       ? Math.abs(n.fret - o.target) * 0.35 + (o.avoidHigh ? Math.max(0, n.fret - 12) * 1.4 : 0)
       : o.openWeight * (o.open ? -2 : rhythm ? 0.9 : 0.45)
   }
-  return { notes, low, high, span, local, fingers, groups, barre }
+  return { key: gripKey(notes), notes, low, high, span, local, fingers, groups, barre }
 }
 function alternatives(n: Note, o: Options) {
   const st = n.beat.voice.bar.staff
@@ -208,7 +213,9 @@ function bestPath(frames: Frame[]) {
     const winners: Step[] = [],
       others: Step[] = []
     for (const p of f.choices) {
-      const paths = (count < 0 ? [beam[0]] : beam).map((prev) => extend(prev, p, count, f))
+      const parents = f.continueGrip ? beam.filter((q) => q.p.key === p.key) : count < 0 ? [beam[0]] : beam
+      if (!parents.length) continue
+      const paths = parents.map((prev) => extend(prev, p, count, f))
       paths.sort((a, b) => a.cost - b.cost)
       winners.push(paths[0])
       if (count > 0) others.push(...paths.slice(1))
@@ -222,6 +229,135 @@ function bestPath(frames: Frame[]) {
   for (let node: Step | undefined = beam[0]; node; node = node.prev) path.push(node)
   return path.reverse()
 }
+
+function sharedChoices(frames: Frame[], indices: number[]) {
+  const maps = indices.map((i) => new Map(frames[i].choices.map((p) => [p.key, p])))
+  return [...maps[0].keys()]
+    .filter((key) => maps.every((m) => m.has(key)))
+    .map((key) => maps.map((m) => m.get(key)!))
+}
+
+function bindStrums(frames: Frame[], patterns: Pattern[]) {
+  const excluded = new Set<number>()
+  for (const indices of strums(frames)) {
+    for (const i of indices) excluded.add(i)
+    const selected = indices.filter((i) => frames[i].inside)
+    const blocked = indices.some((i, j) => !frames[i].inside || frames[i].reason || i !== indices[0] + j)
+    const common = blocked ? [] : sharedChoices(frames, indices)
+    if (!common.length) {
+      const reason =
+        selected.length !== indices.length ? '选区只覆盖部分连续扫弦' : '连续扫弦含受保护的拍位或无共用指型'
+      for (const i of selected) {
+        const f = frames[i]
+        f.reason ||= reason
+        f.choices = [f.old]
+      }
+    } else {
+      indices.forEach((i, j) => {
+        frames[i].choices = common.map((group) => group[j])
+        frames[i].continueGrip = j > 0
+        frames[i].pattern = '整段扫弦统一指型'
+      })
+    }
+    patterns.push(
+      pattern('strum', [selected[0]], selected.length, frames, common.length ? 'shared' : 'kept'),
+    )
+  }
+  return excluded
+}
+
+// Each state carries one hand history per occurrence, but takes the same
+// string/fret decision everywhere. Score the approaches and exits as well.
+function synchronize(frames: Frame[], baseline: Step[], block: number[][]) {
+  const starts = block[0]
+  const counts = block.map((col) => col.map((i) => contextLength(frames, i)))
+  type Joint = { tails: (Step | undefined)[]; cost: number }
+  let beam: Joint[] = [{ tails: starts.map((i) => baseline[i - 1]), cost: 0 }]
+  for (const [k, col] of block.entries()) {
+    const next: Joint[] = []
+    for (const choice of sharedChoices(frames, col)) {
+      for (const state of beam) {
+        let cost = state.cost
+        const tails = col.map((i, j) => {
+          const prev = state.tails[j]
+          const step = extend(prev, choice[j], counts[k][j], frames[i])
+          cost += step.cost - (prev?.cost ?? 0)
+          return step
+        })
+        next.push({ tails, cost })
+      }
+    }
+    beam = next.sort((a, b) => a.cost - b.cost).slice(0, 32)
+  }
+  for (const state of beam) {
+    for (const [j, start] of starts.entries()) {
+      let tail = state.tails[j]!
+      const end = start + block.length
+      const until = Math.min(frames.length, end + windowSize - 1, starts[j + 1] ?? Infinity)
+      for (let i = end; i < until && !breakBefore(frames, i); i++) {
+        tail = extend(tail, baseline[i].p, contextLength(frames, i), frames[i])
+      }
+      state.cost += tail.cost - state.tails[j]!.cost
+    }
+  }
+  const winner = beam.sort((a, b) => a.cost - b.cost)[0]
+  // Start the shared hand plan at the phrase boundary. An unrelated preceding
+  // note should not turn the same riff's first finger into a different one.
+  const segment = frames.slice(starts[0], starts[0] + block.length)
+  const shapes: Shape[] = []
+  let last = winner.tails[0]!
+  for (let i = 0; i < block.length; i++) {
+    shapes.push(last.p)
+    last = last.prev!
+  }
+  const steps: Step[] = []
+  shapes
+    .reverse()
+    .forEach((p, i) => steps.push(extend(steps.at(-1), p, contextLength(segment, i), segment[i])))
+  const hand = positions(steps, segment)
+  for (const [j, start] of starts.entries()) {
+    let tail = winner.tails[j]!
+    for (let k = block.length - 1; k >= 0; k--) {
+      const f = frames[start + k]
+      f.choices = [tail.p]
+      f.sharedPosition = hand[k]
+      f.pattern = '统一重复 riff 的弦品'
+      tail = tail.prev!
+    }
+  }
+}
+
+function consistentPath(frames: Frame[], patterns: Pattern[]) {
+  const excluded = bindStrums(frames, patterns)
+  const blocks = riffBlocks(frames, excluded)
+  const baseline = bestPath(frames)
+  if (!blocks.length) return baseline
+  for (const columns of blocks) {
+    let run: number[][] = []
+    function flush() {
+      if (!run.length) return
+      synchronize(frames, baseline, run)
+      patterns.push(pattern('riff', run[0], run.length, frames, 'shared'))
+      run = []
+    }
+    for (const col of columns) {
+      if (sharedChoices(frames, col).length) {
+        run.push(col)
+        continue
+      }
+      flush()
+      for (const i of col) {
+        frames[i].choices = [frames[i].old]
+        frames[i].reason ||= '重复 riff 的技巧或品位限制冲突，保留原位'
+      }
+      patterns.push(pattern('riff', col, 1, frames, 'conflict'))
+    }
+    flush()
+  }
+  // Re-search all unbound transitions against the selected common paths.
+  return bestPath(frames)
+}
+
 function metrics(paths: Step[][]) {
   let cost = 0,
     shift = 0,
@@ -287,7 +423,7 @@ function positions(path: Step[], frames: Frame[]) {
   return result
 }
 function explain(a: Step, b: Step, f: Frame) {
-  const reasons: string[] = []
+  const reasons: string[] = f.pattern ? [f.pattern] : []
   if (a.span > b.span) reasons.push('乐句跨度 ' + a.span + ' → ' + b.span + ' 品')
   if (a.shift > b.shift) reasons.push('换把 ' + a.shift + ' → ' + b.shift + ' 品')
   if (a.skippedStrings > b.skippedStrings) reasons.push('减少跳弦')
@@ -319,6 +455,7 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
     )
     .sort((a, b) => a.tick - b.tick)
   const guide: Guide[] = []
+  const patterns: Pattern[] = []
   const before: Step[][] = [],
     after: Step[][] = []
   type Issue = ReturnType<typeof where> & { reason: string; span?: number; fingers?: number }
@@ -353,7 +490,7 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
     const start = beats.findIndex((b) => b.voice.bar.index >= r.from - 1),
       stop = beats.findIndex((b) => b.voice.bar.index >= r.to)
     let tempoIndex = -1
-    const frames =
+    const frames: Frame[] =
       start < 0
         ? []
         : beats
@@ -380,14 +517,14 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
                   : quarter,
               }
             })
-    const path = bestPath(frames)
+    const path = consistentPath(frames, patterns)
     // Neighbouring notes inform the search, but only score the requested range.
     const original: Step[] = [],
       optimized: Step[] = []
     const selected = frames.filter((f) => f.inside)
     before.push(original)
     after.push(optimized)
-    const hand = positions(path, frames)
+    const hand = positions(path, frames).map((h, i) => frames[i].sharedPosition ?? h)
     const oldPath: Step[] = []
     frames.forEach((f, i) => oldPath.push(extend(oldPath.at(-1), f.old, contextLength(frames, i), f)))
     const oldHand = positions(oldPath, frames)
@@ -423,6 +560,7 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
       f.beat.notes.forEach((n, j) => {
         const moved = n.string !== chosen.notes[j].string || n.fret !== chosen.notes[j].fret
         const locked = n.leftHandFinger >= 0 ? n.leftHandFinger : null
+        const suggest = !f.reason || (f.reason === '连音线' && !!f.sharedPosition && locked === null)
         guide.push({
           ...where(f.beat, j),
           pitch: n.realValue,
@@ -430,7 +568,7 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
           role: f.options.role,
           phrase: f.phrase?.label,
           before: { ...f.old.notes[j], position: oldHand[i], finger: f.reason ? locked : oldLeft[j] },
-          after: { ...chosen.notes[j], position: hand[i], finger: f.reason ? locked : left[j] },
+          after: { ...chosen.notes[j], position: hand[i], finger: suggest ? left[j] : locked },
           moved,
           reason: f.reason || (moved ? explain(oldPath[i], path[i], f) : ''),
         })
@@ -453,6 +591,7 @@ export function plan(s: Score, r: Range, values: Partial<Options> = {}, apply = 
     options: o,
     changed,
     guide,
+    patterns,
     before: metrics(before),
     after: metrics(after),
     skipped,

@@ -98,8 +98,8 @@ export function Parameters({ submit }: { submit: (o: Options, all: boolean) => v
         </div>
       </details>
       <p>
-        跨度 3
-        品表示左手覆盖相邻四品。连续音优先留在同一把位，空弦不占品位。保留原有技巧，验证通过后保存新版本。
+        跨度 3 品表示左手覆盖相邻四品。连续扫弦整段处理，选区内重复的 riff
+        共用指法。保留原有技巧，验证通过后保存新版本。
       </p>
       <button className="primary" onClick={() => submit(o, all)}>
         优化并保存
@@ -196,6 +196,33 @@ export function Summary({ report: r, jump }: { report: Report; jump: (n: number)
           : '乐句跨度统计选区内最近最多 8 个拍位的按弦品差，含保留的技巧。空弦不占品位。'}
         点击下方位置可跳转。
       </p>
+      {!!r.patterns?.length && (
+        <details>
+          <summary>连续扫弦与重复 riff · {r.patterns.length} 组</summary>
+          <p>按首个小节排序。受技巧或选区限制时保留原位。</p>
+          {[...r.patterns]
+            .sort((a, b) => a.starts[0].bar - b.starts[0].bar)
+            .map((g, i) => (
+              <div className="hand-row" key={i}>
+                <strong>
+                  {g.kind === 'riff' ? '重复 riff' : '连续扫弦'} · {g.length} 个拍位 ·{' '}
+                  {g.status === 'shared'
+                    ? '统一指法'
+                    : g.status === 'kept'
+                      ? '整段保留'
+                      : '限制冲突，保留原位'}
+                </strong>
+                <div>
+                  {g.starts.map((a, j) => (
+                    <button key={j} onClick={() => jump(a.bar)}>
+                      第 {a.bar} 小节{a.beat ? ' · 拍位 ' + (a.beat + 1) : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+        </details>
+      )}
       {!!r.guide?.length && <Guide report={r} jump={jump} />}
       {[r.warnings, r.skipped].map((group, i) => (
         <details key={i}>

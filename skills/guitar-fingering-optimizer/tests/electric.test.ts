@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { importer, Settings } from '@coderline/alphatab'
 import { gp, load, roundtrip } from '../scripts/score'
 import { plan, planTracks, settings, selectTracks } from '../scripts/optimizer'
+import { auditPatterns, gripKey } from '../scripts/patterns'
 import { validate } from '../scripts/validate'
 import { grip, assign } from '../scripts/hand'
 function score(music: string, tempo = 120) {
@@ -122,4 +123,73 @@ test('a unison cannot silently swap palm mute between strings', () => {
   a.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].isPalmMute = true
   b.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[1].isPalmMute = true
   assert(!validate(a, b).status.technique)
+})
+const bb = '(1.1 3.2 3.3 3.4 1.5)'
+const high = '(6.2 7.3 8.4 8.5 6.6)'
+const repeat = (notes: string, count: number) => Array(count).fill(notes).join(' ')
+const row = (s: ReturnType<typeof score>, i: number) => s.tracks[0].staves[0].bars[i].voices[0].beats
+const grips = (s: ReturnType<typeof score>, i: number) => row(s, i).map((b) => gripKey(b.notes))
+
+test('strums keep one grip through bar lines or stay intact when protected or cut by selection', () => {
+  const tex = ':4 ' + repeat(bb, 4) + ' | ' + repeat(bb, 4)
+  const whole = { ...range, to: 2 },
+    options = { min: 5, max: 9, role: 'rhythm' }
+  const a = score(tex),
+    b = score(tex)
+  const r = plan(b, whole, options, true)
+  assert(r.changed === 40)
+  assert.equal(new Set([...grips(b, 0), ...grips(b, 1)]).size, 1)
+  assert(validate(a, load(gp(b)), r).valid)
+  assert.equal(plan(score(tex), range, options, true).changed, 0)
+  const locked = score(tex)
+  row(locked, 1)[3].notes[0].isPalmMute = true
+  assert.equal(plan(locked, whole, options, true).changed, 0)
+})
+test('split strum passes the pitch check but fails consistency and is repaired as a unit', () => {
+  const a = score(':8 ' + repeat(bb, 8))
+  const b = score(':8 ' + repeat(high, 2) + ' ' + repeat(bb, 6))
+  assert(validate(a, b).valid)
+  assert(auditPatterns(a, b, range).some((msg) => msg.includes('扫弦')))
+  const r = plan(b, range, {}, true)
+  assert.equal(r.changed, 10)
+  assert.deepEqual(grips(b, 0), grips(a, 0))
+  assert.deepEqual(auditPatterns(a, b, range), [])
+})
+test('joint riff search uses the same grip and fingers with or without a tied ending', () => {
+  const lead = ':8 8.5 10.5 12.5 10.4 12.4 10.3 12.3 14.3'
+  const tex = lead + ' | :1 -.3 | ' + lead + ' | :2 10.2 10.2'
+  const a = score(tex),
+    b = score(tex),
+    whole = { ...range, to: 4 }
+  const r = plan(b, whole, {}, true)
+  assert(r.changed > 0)
+  assert.deepEqual(grips(b, 0), grips(b, 2))
+  assert.deepEqual(
+    r.guide.filter((x) => x.bar === 1).map((x) => x.after),
+    r.guide.filter((x) => x.bar === 3).map((x) => x.after),
+  )
+  assert.equal(row(b, 0)[7].notes[0].fret, 14)
+  assert(validate(a, load(gp(b)), r).valid)
+  assert(r.patterns.some((p) => p.kind === 'riff' && p.length === 8 && p.starts.length === 2))
+  const n = row(b, 2)[0].notes[0]
+  n.string = n.string === 1 ? 2 : 1
+  n.fret = n.string === 1 ? 13 : 8
+  assert(auditPatterns(a, b, whole).some((msg) => msg.includes('riff')))
+})
+test('same riff at different original frets, in-bar repeats and incompatible locks', () => {
+  const low = '8.5 10.5 7.4 10.4',
+    up = '13.6 15.6 12.5 15.5'
+  const s = score(':8 ' + low + ' ' + up)
+  const r = plan(s, range, {}, true)
+  assert(r.changed > 0)
+  assert.deepEqual(grips(s, 0).slice(0, 4), grips(s, 0).slice(4))
+  const locked = score(':8 ' + low + ' ' + up)
+  row(locked, 0)[0].notes[0].leftHandFinger = 1
+  row(locked, 0)[4].notes[0].leftHandFinger = 2
+  const conflict = plan(locked, range, {}, true)
+  assert(conflict.patterns.some((p) => p.status === 'conflict'))
+  assert.equal(row(locked, 0)[0].notes[0].fret, 8)
+  assert.equal(row(locked, 0)[4].notes[0].fret, 13)
+  const other = score(':8 ' + low + ' | :4 ' + up)
+  assert(!plan(other, { ...range, to: 2 }).patterns.some((p) => p.kind === 'riff'))
 })

@@ -65,7 +65,7 @@ npm run tab -- export score.json --out copy.gp
 ```sh
 npm run --silent tab -- analyze song.gp --track all --out preview.json
 npm run --silent tab -- optimize song.gp --track 0,1 --bars 16-32 --options practice.json --out rock.gp --report rock.gp.json
-npm run --silent tab -- validate song.gp rock.gp --track 0,1 --bars 16-32
+npm run --silent tab -- validate song.gp rock.gp --track 0,1 --bars 16-32 --patterns
 ```
 
 `--track all` 根据音色、轨名和弦乐谱表识别电吉他，排除常见的贝斯、鼓、人声及原声吉他。先核对 tracks，命名不明确时用逗号列出轨号。多轨报告按 optimization.tracks 分组。默认 J-Rock，J-Pop 加强音色连续性，Anime Rock 加强快奏时的移动代价。难度是基于速度和动作估算的相对分数，越低越容易。左手指号保存在报告中，GP 保留已有的手指标记，只改变经过验证的弦品。
@@ -74,6 +74,12 @@ npm run --silent tab -- validate song.gp rock.gp --track 0,1 --bars 16-32
 
 - [参数、乐句 JSON 和评分](skills/guitar-fingering-optimizer/references/parameters.md)
 - [五个参考实现与依赖许可记录](skills/guitar-fingering-optimizer/references/research.md)
+
+### 整段扫弦和重复 riff
+
+连续扫同一和弦时，整段沿用一个指型。选区只覆盖一部分、奏法受保护或没有可共用的指型时整段保留。重复 riff 先按完整小节匹配，再识别至少四个有音拍位的重复片段，根据各处的前后文共同选择弦品和建议把位。想统一全曲时请一次选择「全曲」。不同节奏、移调或变奏可能分开处理。
+
+优化报告展开「连续扫弦与重复 riff」可跳到各次出现的位置。GP7 导出后会重新检查分组。独立 CLI 复核用 validate 加 --patterns 和相同范围。
 
 ### 优化与验证边界
 

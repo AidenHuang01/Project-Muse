@@ -15,6 +15,8 @@
 
 --track all 选择自动识别的电吉他，--track 0,1 可精确指定多个轨道。先检查 tracks。read 仍逐轨调用。多轨分析报告查看 tracks，导出报告查看 optimization.tracks。每轨 guide 给出逐音弦品、把位、手指及修改原因。对用户说明数字 1 指最低音弦，finger 1–4 表示食指到小指。新增指号仅作为报告建议，原始指号受保护。validate 可传相同 --track 和 --bars 核对改动范围。
 
+连续扫弦必须统一整段指型或整段保留。重复 riff 优先一次覆盖全部出现的位置一起搜索，避免逐小节独立优化。核对 patterns、guide 与 skipped，尤其留意局部范围切断扫弦和技巧冲突。优化后用 validate 带相同 --track、--bars 和 --patterns 重新检查弦品一致性。
+
 用户优先要求小跨度、方便左手演奏。默认使用 practice.json 的 span=3，尽量把连续旋律安排在相邻四品内。检查空弦两侧的实际按弦位置及前后小节，避免用空弦掩盖大幅换把。maxSpan 是选区内的滚动乐句跨度，maxChordSpan 是同时按弦的跨度。核对 warnings 中的超限位置，受保护的滑音、延音等应保留并说明原因。
 
 先用 npm run tab -- analyze song.gp --track 0 --bars 16-32 --options practice.json 试算。analyze 不改文件。浏览 warnings 与 skipped，核对跨度、声部冲突、技巧及前后小节。优化用 npm run tab -- optimize song.gp --track 0 --bars 16-32 --options practice.json --out take.gp --report take.gp.json。报告与 GP 相邻且以 .gp.json 结尾时，网页按 SHA-256 检查是否匹配。省略 --bars 处理整轨。输出已存在会报错。严格检查命令退出码和 accepted，失败时查 roundtrip 和 validation，不要绕开验证。

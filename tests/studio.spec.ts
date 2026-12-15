@@ -81,6 +81,19 @@ test('GP import, engraving, playback and rehearsal', async ({ page }) => {
   await button('优化并保存').click()
   await expect(page.getByText('综合成本')).toHaveCount(real ? 2 : 1, { timeout: 25000 })
   await expect(page.getByText('估算难度', { exact: false })).toHaveCount(real ? 2 : 1)
+  if (real) {
+    const groups = page.locator('summary').filter({ hasText: '连续扫弦与重复 riff' })
+    await expect(groups).toHaveCount(2)
+    await groups.first().click()
+    await expect(
+      page.locator('.hand-row').filter({ hasText: '第 100 小节' }).filter({ hasText: '第 102 小节' }),
+    ).toHaveCount(1)
+    await groups.first().click()
+    // Every strum of the original rhythm part is already coherent.
+    await expect(
+      page.getByRole('dialog').getByRole('heading', { name: /音轨 1 .*修改 0 音/ }),
+    ).toBeVisible()
+  }
   await button('关闭').click()
   await expect(page.locator('.scroll svg').first()).toBeVisible({ timeout: 10000 })
   await page.locator('.compare button').filter({ hasText: '改动' }).click()
@@ -104,15 +117,6 @@ test('GP import, engraving, playback and rehearsal', async ({ page }) => {
   await button('全曲').click()
   await button('恢复并保存').click()
   await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 20000 })
-  if (real) {
-    // Restore acts on the selected track. Rhythm should still have its edits.
-    await expect(page.locator('.compare')).toContainText(/改动 [1-9]/)
-    await button('Rhythm Guitar').click()
-    await button('恢复小节').click()
-    await button('全曲').click()
-    await button('恢复并保存').click()
-    await expect(page.getByRole('dialog')).not.toBeVisible({ timeout: 20000 })
-  }
   await expect(page.locator('.compare')).toContainText('改动 0', { timeout: 16000 })
   await page.locator('input[type=file]').setInputFiles({
     name: 'manual.gp',
@@ -259,13 +263,11 @@ test('inline chord diagrams appear once per grip and toggle across notation view
     f = '(1.1 1.2 2.3 3.4 3.5 1.6)'
   const score = fixture(String.raw`\title "Strum" . :4 ${c} ${c} ${c} ${c} | ${c} ${c} ${f} ${f}`)
   await page.goto('/')
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'strum.gp',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from(gp(score)),
-    })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'strum.gp',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(gp(score)),
+  })
   await expect(page.locator('h1')).toHaveText('Strum')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const labels = page.locator('.sheet svg text').filter({ hasText: /^[CF]$/ })
@@ -282,4 +284,32 @@ test('inline chord diagrams appear once per grip and toggle across notation view
   await button('和弦图').click()
   await expect(labels).toHaveText(['C', 'F'])
   await expect(dots).toHaveCount(9)
+})
+test('re-optimizing a split strum replaces both diagrams with a single consistent shape', async ({
+  page,
+}) => {
+  const low = '(1.1 3.2 3.3 3.4 1.5)',
+    high = '(6.2 7.3 8.4 8.5 6.6)'
+  const score = fixture(String.raw`\title "Unify" . :8 ${high} ${high} ${Array(6).fill(low).join(' ')}`)
+  await page.goto('/')
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'unify.gp',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(gp(score)),
+    })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const names = page.locator('.sheet svg text').filter({ hasText: /^B♭$/ })
+  await expect(page.locator('h1')).toHaveText('Unify')
+  await expect(names).toHaveCount(2)
+  await button('指法优化').click()
+  await button('优化并保存').click()
+  await expect(page.getByText('综合成本')).toBeVisible()
+  await button('关闭').click()
+  await expect(names).toHaveCount(1)
+  await button('一键对比').click()
+  await expect(names).toHaveCount(2)
+  await button('一键对比').click()
+  await expect(names).toHaveCount(1)
 })

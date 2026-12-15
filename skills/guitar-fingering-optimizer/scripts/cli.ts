@@ -1,3 +1,4 @@
+import { auditPatterns } from './patterns'
 import { createHash } from 'node:crypto'
 import { basename, resolve } from 'node:path'
 import { planTracks, selectTracks, type Optimization } from './optimizer'
@@ -30,6 +31,7 @@ function main() {
     options: {
       track: { type: 'string' },
       bars: { type: 'string' },
+      patterns: { type: 'boolean' },
       out: { type: 'string' },
       text: { type: 'boolean' },
       adapt: { type: 'boolean' },
@@ -108,10 +110,15 @@ function main() {
       return output(json(s))
     case 'diff':
     case 'validate': {
-      const report = validate(s, read(other))
-      if (v.track || v.bars) {
+      const candidate = read(other)
+      const report = validate(s, candidate)
+      if (v.track || v.bars || v.patterns) {
         const ids = v.track ? selectTracks(s, v.track) : s.tracks.map((t) => t.index)
         scope(s, { ...r, track: ids[0] })
+        if (v.patterns && report.valid) {
+          for (const track of ids) report.errors.push(...auditPatterns(s, candidate, { track, from, to }))
+          if (report.errors.length) report.valid = false
+        }
         if (report.changes.some((c) => !ids.includes(c.track) || c.bar < from || c.bar > to)) {
           report.valid = false
           report.errors.push('指定范围以外的改动')
