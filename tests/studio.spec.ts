@@ -34,6 +34,12 @@ test('GP import, engraving, playback and rehearsal', async ({ page }) => {
   if (real) {
     await expect(page.locator('section')).toHaveCount(5)
     await button('Rhythm Guitar').click()
+    await expect(
+      page
+        .locator('.sheet svg text')
+        .filter({ hasText: /^B♭maj7$/ })
+        .first(),
+    ).toBeVisible()
     await button('Rhythm Guitar Solo').click()
     await button('Lead Guitar Mute').click()
   }
@@ -247,4 +253,33 @@ test('successive optimizations highlight only the notes changed in the selected 
   await expect(yellow()).toHaveText([...updated, ...updated])
   await button('当前').click()
   await expect(yellow()).toHaveText(updated)
+})
+test('inline chord diagrams appear once per grip and toggle across notation views', async ({ page }) => {
+  const c = '(0.1 1.2 0.3 2.4 3.5)',
+    f = '(1.1 1.2 2.3 3.4 3.5 1.6)'
+  const score = fixture(String.raw`\title "Strum" . :4 ${c} ${c} ${c} ${c} | ${c} ${c} ${f} ${f}`)
+  await page.goto('/')
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'strum.gp',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(gp(score)),
+    })
+  await expect(page.locator('h1')).toHaveText('Strum')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const labels = page.locator('.sheet svg text').filter({ hasText: /^[CF]$/ })
+  // alphaTab's SMuFL guitar fretboard dot is U+E858.
+  const dots = page.locator('.sheet svg text').filter({ hasText: '\ue858' })
+  for (const view of ['双谱', '六线谱', '五线谱']) {
+    await button(view).click()
+    await expect(labels).toHaveText(['C', 'F'])
+    await expect(dots).toHaveCount(9)
+  }
+  await button('和弦图').click()
+  await expect(labels).toHaveCount(0)
+  await expect(dots).toHaveCount(0)
+  await button('和弦图').click()
+  await expect(labels).toHaveText(['C', 'F'])
+  await expect(dots).toHaveCount(9)
 })

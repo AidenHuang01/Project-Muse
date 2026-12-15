@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as at from '@coderline/alphatab'
 import type { Change } from './score'
+import { annotateChords } from './chords'
 export type API = at.AlphaTabApi
 export type Position = {
   currentTime: number
@@ -87,6 +88,7 @@ export function Sheet(p: {
   track: number
   profile: at.StaveProfile
   scale: number
+  chords: boolean
   silent?: boolean
   onLoad?: (api: API) => void
   onReady?: (api: API) => void
@@ -102,6 +104,7 @@ export function Sheet(p: {
     instance = useRef<API | null>(null),
     latest = useRef(p)
   const preview = useRef<Change[] | undefined>(undefined)
+  const clearChords = useRef<ReturnType<typeof annotateChords> | undefined>(undefined)
   const highlights = useRef<ReturnType<typeof markChanges> | null>(null)
   const anchor = useRef<{ index: number; offset: number } | null>(null)
   latest.current = p
@@ -133,6 +136,10 @@ export function Sheet(p: {
       settings.notation.elements.set(i, false)
     const res = settings.display.resources,
       color = at.model.Color.fromJson
+    res.elementFonts.set(
+      at.NotationElement.EffectChordNames,
+      new at.model.Font('Arial', 14, at.model.FontStyle.Plain, at.model.FontWeight.Bold),
+    )
     res.mainGlyphColor = color('#edf0f5')!
     res.secondaryGlyphColor = color('#b3bdc7')!
     res.staffLineColor = color('#59616a')!
@@ -170,6 +177,7 @@ export function Sheet(p: {
         highlights.current = markChanges(s, latest.current.marks)
         preview.current = latest.current.before
         if (preview.current) showFingerings(s, preview.current, 'before')
+        if (latest.current.chords) clearChords.current = annotateChords(s)
         api.renderScore(s, [s.tracks[latest.current.track] ? latest.current.track : 0])
         latest.current.onLoad?.(api)
       })
@@ -178,6 +186,7 @@ export function Sheet(p: {
       })
     return () => {
       controller.abort()
+      clearChords.current = undefined
       highlights.current = null
       instance.current = null
       api.destroy()
@@ -186,22 +195,25 @@ export function Sheet(p: {
   }, [p.url, p.silent])
   useEffect(() => {
     const a = instance.current!
-    if (!a.score || (p.before === preview.current && p.marks === highlights.current?.marks)) return
+    const updateChords = p.chords !== Boolean(clearChords.current) || p.before !== preview.current
+    if (!a.score || (!updateChords && p.marks === highlights.current?.marks)) return
     const top = node.current!.parentElement!.scrollTop
     const row = a.boundsLookup?.staffSystems.find((s) => s.realBounds.y + s.realBounds.h > top + 20)
     const bar = row?.bars[0]
     if (bar) anchor.current = { index: bar.index, offset: bar.realBounds.y - top }
+    if (updateChords) clearChords.current?.()
     if (p.before !== preview.current) {
       if (preview.current) showFingerings(a.score, preview.current, 'after')
       if (p.before) showFingerings(a.score, p.before, 'before')
     }
     preview.current = p.before
+    if (updateChords) clearChords.current = p.chords ? annotateChords(a.score) : undefined
     if (highlights.current?.marks !== p.marks) {
       highlights.current?.reset()
       highlights.current = markChanges(a.score, p.marks)
     }
     a.render({ reuseViewport: true })
-  }, [p.before, p.marks])
+  }, [p.before, p.marks, p.chords])
   useEffect(() => {
     const a = instance.current!
     configureNotation(a.settings, p.profile, p.scale)

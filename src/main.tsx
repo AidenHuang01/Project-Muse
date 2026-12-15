@@ -157,6 +157,7 @@ function App() {
     [bar, setBar] = useState(1),
     [selection, setSelection] = useState<Selection>()
   const [track, setTrack] = useState(0),
+    [chords, setChords] = useState(() => localStorage.chordDiagrams !== 'off'),
     [profile, setProfile] = useState(StaveProfile.ScoreTab),
     [zoom, setZoom] = useState(100),
     [speed, setSpeed] = useState(100),
@@ -485,6 +486,7 @@ function App() {
   )
   const props = {
     track,
+    chords,
     scale: zoom / 100,
     profile: staff?.isPercussion ? StaveProfile.Score : profile,
     onError: setError,
@@ -624,6 +626,19 @@ function App() {
                     </button>
                   ))}
                 </div>
+                <button
+                  aria-pressed={chords}
+                  className={chords ? 'active' : ''}
+                  disabled={staff?.isPercussion || !staff?.tuning.length}
+                  title="扫弦换和弦或换指型时，在谱上显示和弦名称和实际按法"
+                  onClick={() => {
+                    localStorage.chordDiagrams = chords ? 'off' : 'on'
+                    setChords(!chords)
+                  }}
+                >
+                  <Guitar />
+                  和弦图
+                </button>
                 <i />
                 <Button label="缩小" click={() => setZoom(Math.max(50, zoom - 10))}>
                   <Minus />
