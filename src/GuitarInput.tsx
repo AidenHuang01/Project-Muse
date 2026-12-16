@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Guitar, PlugsConnected, X } from '@phosphor-icons/react'
+import { WaitPractice, type PracticePlayer } from './WaitPractice'
 import {
   feedback,
   monitor,
@@ -27,7 +28,15 @@ function message(e: unknown) {
   return '连接失败，请检查音频设备。'
 }
 
-export function GuitarInput({ target, close }: { target: ReturnType<typeof targetAt>; close: () => void }) {
+export function GuitarInput({
+  target,
+  close,
+  player,
+}: {
+  target: ReturnType<typeof targetAt>
+  close: () => void
+  player?: PracticePlayer
+}) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [id, setId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -219,6 +228,9 @@ export function GuitarInput({ target, close }: { target: ReturnType<typeof targe
                 ? '用音箱直接监听。拨单音测音高，跟谱时对照当前音符。'
                 : '首次授权可能短暂打开默认输入以读取设备名。只分析所选设备，不录音、不回放。')}
         </span>
+      )}
+      {live && player && (
+        <WaitPractice key={player.track + '-' + player.reset} player={player} reading={reading} />
       )}
       <button className="close-input" aria-label="关闭吉他输入" onClick={close}>
         <X />

@@ -1,10 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { fixture } from './fixture'
 import { gp } from '../src/score'
 
-test('guitar panel grants access, releases probe, analyses actual Web Audio samples and follows score', async ({
-  page,
-}) => {
+async function guitarSimulator(page: Page) {
   await page.addInitScript(() => {
     const w = window as any
     w.requests = []
@@ -24,6 +22,10 @@ test('guitar panel grants access, releases probe, analyses actual Web Audio samp
       osc.frequency.value = 110
       const gain = ctx.createGain()
       gain.gain.value = 0.2
+      w.playNote = (hz: number) => {
+        gain.gain.value = hz ? 0.2 : 0
+        osc.frequency.value = hz || 110
+      }
       osc.connect(gain).connect(destination)
       osc.start()
       w.captures.push(destination.stream.getAudioTracks()[0])
@@ -31,6 +33,12 @@ test('guitar panel grants access, releases probe, analyses actual Web Audio samp
     }
   })
   await page.goto('/')
+}
+
+test('guitar panel grants access, releases probe, analyses actual Web Audio samples and follows score', async ({
+  page,
+}) => {
+  await guitarSimulator(page)
   const s = fixture(String.raw`\title "Tuner" . :1 0.5 | (0.5 2.4 2.3) | 2.5`)
   await page
     .locator('input[type=file]')
@@ -96,4 +104,76 @@ test('refused browser permission is actionable and no capture is left running', 
   await page.getByRole('button', { name: '授权并连接' }).click()
   await expect(page.getByRole('status')).toContainText('允许麦克风访问')
   await expect(page.getByRole('meter')).toHaveCount(0)
+})
+test('wait mode holds the cursor, requires new attacks, jumps over chords, loops and exits', async ({
+  page,
+}) => {
+  await guitarSimulator(page)
+  const score = fixture(String.raw`\title "Wait" . :4 r 0.5 0.5 (0.5 2.4) | :2 2.5 3.5`)
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'wait.gp',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(gp(score)),
+  })
+  await expect(page.locator('h1')).toHaveText('Wait')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const play = (hz: number) => page.evaluate((value) => (window as any).playNote(value), hz)
+  const row = page.getByRole('region', { name: '等待演奏练习' })
+  const atTick = (tick: number) =>
+    expect
+      .poll(async () => Math.abs(Number(await page.getByLabel('进度').inputValue()) - tick))
+      .toBeLessThanOrEqual(1)
+  await click('吉他输入')
+  await click('授权并连接')
+  await expect(page.locator('.live-pitch')).toContainText('110.0 Hz')
+  await click('等待演奏')
+  await expect(row).toContainText('请弹 A2')
+  await expect(row).toContainText('5 弦 0 品')
+  await atTick(960)
+  const cursor = page.locator('.at-cursor-beat').first()
+  await expect(cursor).toBeVisible()
+  const x = (await cursor.boundingBox())!.x
+  await play(123.47)
+  await expect(row).toContainText('高 2 个半音')
+  await page.waitForTimeout(200)
+  await atTick(960)
+  await play(110)
+  await expect(row).toContainText('第 2 / 4 音')
+  await atTick(1920)
+  await expect.poll(async () => (await cursor.boundingBox())!.x).toBeGreaterThan(x)
+  await page.waitForTimeout(500)
+  await expect(row).toContainText('止音后再拨一次')
+  await play(0)
+  await expect(row).toContainText('等待拨弦')
+  await play(110)
+  await expect(row).toContainText('请弹 B2')
+  await expect(row).toContainText('上一音正确')
+  await atTick(3840)
+  await play(123.47)
+  await expect(row).toContainText('请弹 C3')
+  await play(130.81)
+  await expect(row).toContainText('练习完成 · 4 个单音')
+  await click('重新练习')
+  await atTick(960)
+  await page.locator('nav button').filter({ hasText: '小节' }).click()
+  await page.getByLabel('起始小节').fill('2')
+  await page.getByLabel('结束小节').fill('2')
+  await click('循环练习')
+  await click('等待演奏')
+  await expect(row).toContainText('第 1 / 2 音')
+  await play(123.47)
+  await expect(row).toContainText('请弹 C3')
+  await play(130.81)
+  await expect(row).toContainText('第 2 轮')
+  await atTick(3840)
+  await click('播放')
+  await expect(row).toHaveCount(0)
+  await click('等待演奏')
+  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeVisible()
+  await expect(row).toBeVisible()
+  await click('停止')
+  await expect(row).toHaveCount(0)
+  await click('等待演奏')
+  await click('断开')
+  await expect(row).toHaveCount(0)
 })

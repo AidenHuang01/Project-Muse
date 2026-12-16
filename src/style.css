@@ -599,6 +599,41 @@ summary {
 .close-input {
   margin-left: auto;
 }
+.wait-start {
+  color: var(--accent);
+  background: #203b36;
+}
+.guitar-input:has(.wait-row) .input-match {
+  display: none;
+}
+.app:has(.wait-row) .at-cursor-beat {
+  width: 2px;
+  opacity: 0.65;
+}
+.wait-row {
+  order: 4;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.wait-row strong {
+  font-size: 17px;
+  color: var(--accent);
+}
+.wait-row small {
+  color: var(--dim);
+  font-size: 13px;
+}
+.wait-row b {
+  min-width: 104px;
+}
+.wait-row .response {
+  color: #ffbc7b;
+}
 @media (max-width: 1080px) {
   .guitar-input {
     gap: 8px;

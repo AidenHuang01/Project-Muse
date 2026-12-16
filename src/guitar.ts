@@ -1,5 +1,6 @@
 import { PitchDetector } from 'pitchy'
 import type { API } from './player'
+import type { model } from '@coderline/alphatab'
 
 export function noteLabel(midi: number) {
   return 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ')[midi % 12] + (Math.floor(midi / 12) - 1)
@@ -40,6 +41,10 @@ export function targetAt(api: API | undefined, track: number, tick: number) {
   const notes = hit.beatLookup.highlightedBeats.flatMap(({ beat }) =>
     beat.voice.bar.staff.track.index === track ? beat.notes : [],
   )
+  return classify(notes)
+}
+
+export function classify(notes: model.Note[]) {
   if (!notes.length) return '休止'
   if (notes.length > 1) return '和弦'
   const n = notes[0]

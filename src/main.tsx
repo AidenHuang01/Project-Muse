@@ -153,6 +153,14 @@ function App() {
     [error, setError] = useState(''),
     [drag, setDrag] = useState(false)
   const [showGuitar, setShowGuitar] = useState(false)
+  const [practiceReset, setPracticeReset] = useState(0)
+  function exitPractice() {
+    setPracticeReset((n) => n + 1)
+  }
+  function stopPlayback() {
+    exitPractice()
+    api?.stop()
+  }
   const [api, setApi] = useState<API>(),
     [ready, setReady] = useState(false),
     [playing, setPlaying] = useState(false),
@@ -417,6 +425,7 @@ function App() {
       setError('找不到可播放的小节')
       return
     }
+    exitPractice()
     api.playbackRange = last ? { startTick: first, endTick: last.end - 1 } : null
     api.isLooping = on
     setLoop(on)
@@ -433,6 +442,7 @@ function App() {
   }
   function jump(i: number) {
     if (api?.tickCache && score?.masterBars[i - 1]) {
+      exitPractice()
       if (loop && (i < from || i > to)) range(false)
       api.tickPosition = api.tickCache.getMasterBarStart(score.masterBars[i - 1])
       setBar(i)
@@ -471,7 +481,7 @@ function App() {
         f: fullscreen,
         '[': () => setSpeed(Math.max(speed - 5, 25)),
         ']': () => setSpeed(Math.min(speed + 5, 200)),
-        Home: () => api?.stop(),
+        Home: stopPlayback,
       }
       if (actions[e.key]) {
         e.preventDefault()
@@ -562,6 +572,11 @@ function App() {
       {showGuitar && (
         <GuitarInput
           target={ready ? targetAt(api, track, pos.currentTick) : null}
+          player={
+            ready && api && !staff?.isPercussion && !editing && !dialog
+              ? { api, track, tick: pos.currentTick, onBar: setBar, reset: practiceReset }
+              : undefined
+          }
           close={() => setShowGuitar(false)}
         />
       )}
@@ -776,10 +791,14 @@ function App() {
                           seek.current = 0
                         }
                       }}
-                      onPlaying={setPlaying}
+                      onPlaying={(active) => {
+                        if (active) exitPractice()
+                        setPlaying(active)
+                      }}
                       onBar={setBar}
                       onPosition={setPos}
                       onSelect={(s) => {
+                        exitPractice()
                         if (loop && (s.bar < from || s.bar > to)) range(false)
                         setSelection(s)
                         setBar(s.bar)
@@ -804,6 +823,7 @@ function App() {
                 style={{ backgroundSize: (100 * pos.currentTick) / (pos.endTick || 1) + '% 100%' }}
                 onChange={(e) => {
                   if (api) {
+                    exitPractice()
                     if (loop) range(false)
                     api.tickPosition = +e.target.value
                     api.scrollToCursor()
@@ -825,7 +845,7 @@ function App() {
                 >
                   {playing ? <Pause weight="fill" /> : <Play weight="fill" />}
                 </button>
-                <Button label="停止" click={() => api?.stop()}>
+                <Button label="停止" click={stopPlayback}>
                   <Stop weight="fill" />
                 </Button>
                 <i />

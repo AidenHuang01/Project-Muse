@@ -23,4 +23,4 @@
 
 参数文件是 UTF-8 JSON 对象，均可省略。difficulty 可选 beginner、intermediate、advanced。min 和 max 为闭区间品位，span 为按弦最大品距，target 为软目标。open 偏好空弦，avoidHigh 回避高把位，keep 尽量保留原弦。shift、cross、skip、change 分别是换把、换弦、跳弦和改变原指法的成本权重。比如集中在 5 至 9 品可用 {"min":5,"max":9,"target":7,"span":4,"keep":false,"cross":3}。超出范围且无解或技巧受保护的音须保留，报告给用户。与原谱比较同一组权重下的指标，勿跨权重直接比较总分。
 
-改动逻辑后运行 npm test、npm run e2e 与 npm run build。保持用户 GP 和报告在 .library 或 .local 下，仅将无私人内容的源码和测试提交到仓库。
+改动逻辑后运行 npm test、npm run e2e 与 npm run build。保持用户 GP 和报告在 .library 或 .local 下，仅将无私人内容的源码和测试提交到仓库。每完成一个功能并验证通过后，单独创建一次 Git commit，只包含该功能相关改动。
