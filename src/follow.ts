@@ -1,10 +1,12 @@
 import { quiet, type Reading } from './guitar'
 import { StrikeGate, type Step } from './practice'
+import { Motion } from './technique'
 
 export type Mark = {
   step: Step
   result: 'correct' | 'wrong' | 'missed'
   heard: Reading['pitch']
+  reason?: string
 }
 
 // Keep the transport authoritative. A confirmed attack belongs to its first
@@ -13,6 +15,7 @@ export class FollowJudge {
   private gate = new StrikeGate(quiet)
   private previousTick = 0
   private index = -1
+  private motion?: Motion
 
   constructor(
     private steps: Step[],
@@ -22,6 +25,7 @@ export class FollowJudge {
   seek(preserveSustain = false) {
     if (!preserveSustain) this.gate = new StrikeGate(quiet)
     this.index = -1
+    this.motion = undefined
   }
 
   position(tick: number, ticksPerMs: number) {
@@ -43,7 +47,11 @@ export class FollowJudge {
   }
 
   private miss() {
-    this.publish({ step: this.steps[this.index++], result: 'missed', heard: null })
+    const step = this.steps[this.index++]
+    const failure = this.motion?.failure()
+    this.motion = undefined
+    if (failure) this.publish({ step, result: failure.heard ? 'wrong' : 'missed', ...failure })
+    else this.publish({ step, result: 'missed', heard: null })
   }
 
   finish() {
@@ -55,10 +63,29 @@ export class FollowJudge {
     if (this.index < 0) return
     const onset = this.previousTick
     this.previousTick = tick
-    if (!this.gate.accept(reading) || !reading.pitch) return
+    const attack = this.gate.accept(reading)
     for (let i = this.index; i < this.steps.length; i++) {
       const step = this.steps[i]
       const next = this.steps[i + 1]
+      if (step.technique) {
+        // Keep sampling the gesture through the written duration. No new
+        // attack is required at the apex, release or destination fret.
+        if (tick < step.tick) return
+        if (tick >= step.end) continue
+        while (this.index < i) this.miss()
+        this.motion ??= new Motion(step.technique)
+        if (this.motion.read(reading)) {
+          this.publish({ step, result: 'correct', heard: reading.pitch })
+          this.index++
+          this.motion = undefined
+          this.gate = new StrikeGate(reading)
+        }
+        return
+      }
+      if (!attack || !reading.pitch) {
+        if (tick >= step.end) continue
+        return
+      }
       // Shift the beat boundary slightly earlier, capped for fast runs.
       const early = Math.min(50 * ticksPerMs, (step.end - step.tick) * 0.3)
       if (onset < step.tick - early) return

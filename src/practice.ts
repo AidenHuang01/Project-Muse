@@ -1,13 +1,15 @@
 import { classify, type Reading } from './guitar'
 import type { API } from './player'
 import type { model } from '@coderline/alphatab'
+import type { Technique } from './technique'
 
-export type Step = { tick: number; end: number; note: model.Note }
+export type Step = { tick: number; end: number; note: model.Note; technique?: Technique }
 
 // The tick cache expands repeats and splits beats wherever *any* track changes.
 // Only add attacks on the selected track, never a continuation of a split beat.
 export function practiceSteps(cache: NonNullable<API['tickCache']>, track: number) {
   const steps: Step[] = []
+  let slide: Step | undefined
   const range = cache.playbackRange
   for (const bar of cache.masterBars) {
     if (range && (bar.end <= range.startTick || bar.start > range.endTick)) continue
@@ -16,12 +18,26 @@ export function practiceSteps(cache: NonNullable<API['tickCache']>, track: numbe
       if (range && (tick < range.startTick || tick > range.endTick)) continue
       const items = beat.highlightedBeats.filter((b) => b.beat.voice.bar.staff.track.index === track)
       const notes = items.flatMap((b) => b.beat.notes)
-      if (typeof classify(notes) !== 'number') continue
+      const target = classify(notes)
+      if (typeof target === 'string') continue
       const note = notes[0]
       const attack = items.some((item) => item.beat === note.beat && item.playbackStart === beat.start)
       if (!attack || !note.isStringed || !note.isVisible || note.realValue < 32 || note.realValue > 103)
         continue
-      steps.push({ tick, end: tick + note.beat.playbackDuration, note })
+      const end = tick + note.beat.playbackDuration
+      if (note.slideOrigin) {
+        // A linked slide counts once, and only if both ends are playable
+        // single notes inside this occurrence of the selected range.
+        if (slide && slide.technique?.landing === note && slide.end === tick && typeof target === 'number')
+          steps.push({ ...slide, end })
+        slide = undefined
+        continue
+      }
+      const technique = typeof target === 'number' ? undefined : target
+      if (technique?.pitches.some((p) => p < 32 || p > 103)) continue
+      const step = { tick, end, note, technique }
+      if (technique?.landing) slide = step
+      else steps.push(step)
     }
   }
   return steps

@@ -1,10 +1,9 @@
 import { PitchDetector } from 'pitchy'
 import type { API } from './player'
 import type { model } from '@coderline/alphatab'
+import { techniqueFor, describe, pitchName } from './technique'
 
-export function noteLabel(midi: number) {
-  return 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ')[midi % 12] + (Math.floor(midi / 12) - 1)
-}
+export const noteLabel = pitchName
 
 export type Reading = { db: number; pitch: { midi: number; cents: number; hz: number } | null }
 export const quiet: Reading = { db: -90, pitch: null }
@@ -41,20 +40,24 @@ export function targetAt(api: API | undefined, track: number, tick: number) {
   const notes = hit.beatLookup.highlightedBeats.flatMap(({ beat }) =>
     beat.voice.bar.staff.track.index === track ? beat.notes : [],
   )
-  return classify(notes)
+  const target = classify(notes)
+  if (typeof target === 'number' && notes[0].slideOrigin) return '滑弦落点 ' + noteLabel(target)
+  return target
 }
 
 export function classify(notes: model.Note[]) {
   if (!notes.length) return '休止'
   if (notes.length > 1) return '和弦'
   const n = notes[0]
-  if (n.isTieDestination) return '延音'
-  if (n.isDead || n.bendType || n.slideOutType || n.slideInType || n.beat.whammyBarType || n.harmonicType)
-    return '特殊奏法'
+  if (n.isTieDestination && !n.bendType) return '延音'
+  if (n.isDead || n.beat.whammyBarType || n.harmonicType) return '特殊奏法'
+  if (n.bendType || n.slideOutType || n.slideInType) return techniqueFor(n) ?? '特殊奏法'
   return n.realValue
 }
 
 export function feedback(target: ReturnType<typeof targetAt>, note: Reading['pitch']) {
+  if (target && typeof target === 'object') return describe(target)
+  if (typeof target === 'string' && target.startsWith('滑弦落点')) return target
   if (typeof target !== 'number') return target ? target + ' · 仅测音' : '单音测音'
   if (!note) return '等待拨弦'
   const diff = (note.midi - target) * 100 + note.cents

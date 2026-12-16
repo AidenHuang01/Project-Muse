@@ -3,6 +3,7 @@ import { HandPalm, ArrowCounterClockwise } from '@phosphor-icons/react'
 import { feedback, noteLabel, type Reading } from './guitar'
 import { firstStep, practiceSteps, StrikeGate, type Step } from './practice'
 import type { API } from './player'
+import { describe, Motion } from './technique'
 
 export type PracticePlayer = {
   api: API
@@ -25,6 +26,7 @@ export function WaitPractice({ player, reading }: { player: PracticePlayer; read
   const { api, track, tick, onBar } = player
   const [run, setRun] = useState<Run>()
   const gate = useRef<StrikeGate | null>(null)
+  const motion = useRef<Motion | null>(null)
   const last = useRef<Reading | null>(null)
   const current = run?.steps[run.index]
   const note = current?.note
@@ -36,6 +38,7 @@ export function WaitPractice({ player, reading }: { player: PracticePlayer; read
     const start = previous?.start ?? firstStep(steps, tick)
     if (steps.length) api.pause()
     gate.current = new StrikeGate(reading)
+    motion.current = null
     last.current = reading
     setRun({ steps, start, index: start, lap: 1, looping: !!cache.playbackRange })
   }
@@ -59,10 +62,15 @@ export function WaitPractice({ player, reading }: { player: PracticePlayer; read
   useEffect(() => {
     if (!run || !note || last.current === reading) return
     last.current = reading
-    if (!gate.current?.accept(reading, note.realValue)) return
+    if (current.technique) {
+      motion.current ??= new Motion(current.technique)
+      if (!motion.current.read(reading)) return
+      motion.current = null
+      gate.current = new StrikeGate(reading)
+    } else if (!gate.current?.accept(reading, note.realValue)) return
     const wrap = run.looping && run.index + 1 === run.steps.length
     setRun({ ...run, index: wrap ? 0 : run.index + 1, lap: run.lap + Number(wrap) })
-  }, [reading, run, note])
+  }, [reading, run, note, current])
 
   const same = note && gate.current?.waitingForAttack(note.realValue)
   const previous =
@@ -95,14 +103,21 @@ export function WaitPractice({ player, reading }: { player: PracticePlayer; read
         <div className="wait-row" role="region" aria-label="等待演奏练习">
           {note ? (
             <>
-              <strong>请弹 {noteLabel(note.realValue)}</strong>
+              <strong>
+                请弹 {current.technique ? describe(current.technique) : noteLabel(note.realValue)}
+              </strong>
               <span>
                 {note.beat.voice.bar.staff.tuning.length + 1 - note.string} 弦 {note.fret} 品
+                {current.technique?.landing && ' → ' + current.technique.landing.fret + ' 品'}
               </span>
               <b className={previous && !same ? 'matched' : reading.pitch && !same ? 'response' : ''}>
-                {hint}
+                {current.technique ? (motion.current?.prompt ?? '准备起音') : hint}
               </b>
-              <small>{next ? '下一音 ' + noteLabel(next.note.realValue) : '最后一音'}</small>
+              <small>
+                {next
+                  ? '下一音 ' + (next.technique ? describe(next.technique) : noteLabel(next.note.realValue))
+                  : '最后一音'}
+              </small>
               <span className="space" />
               {run.looping && <small>第 {run.lap} 轮</small>}
               <small>

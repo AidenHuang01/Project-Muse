@@ -154,3 +154,67 @@ test('a held note cannot auto-repeat, even on entry or after a single detection 
   assert.equal(gate.accept(tone(45), 45), false)
   assert.equal(gate.accept(tone(45), 45), true)
 })
+
+function gesture(effects: string, pitches: (number | null)[]) {
+  const cache = lookup('\\title "test" . :2 ' + effects)
+  const steps = practiceSteps(cache, 0)
+  assert.equal(steps.length, 1)
+  const marks: Mark[] = []
+  const judge = new FollowJudge(steps, (m) => marks.push(m))
+  judge.position(0, 2)
+  pitches.forEach((p, i) => {
+    const tick = 50 + i * 80
+    judge.position(tick, 2)
+    judge.read(p === null ? quiet : tone(Math.round(p), Math.round((p - Math.round(p)) * 100)), tick, 2)
+  })
+  judge.finish()
+  assert.equal(marks.length, 1)
+  return marks[0]
+}
+
+test('GP bends check quarter-tone units and require the written peak followed by release', () => {
+  const bend = '12.3{b (0 4 0)}'
+  const hit = gesture(bend, [67, 67, 67.6, 68, 68.9, 68, 67, 67])
+  assert.deepEqual(hit.step.technique?.pitches, [67, 69, 67])
+  assert.equal(hit.result, 'correct')
+  assert.equal(gesture(bend, [67, 67, 67, 67]).result, 'wrong')
+  assert.equal(gesture(bend, [67, 68, 68, 67, 67]).result, 'wrong')
+  assert.match(gesture(bend, [67, 69, 69, 69, null, null, null, null]).reason!, /下降到 G4/)
+  assert.match(gesture(bend, [67, 69, 70, 70, 69, 67, 67]).reason!, /偏高/)
+  assert.equal(gesture(bend, [null, null]).result, 'missed')
+  assert.equal(gesture('12.3{b (0 2)}', [67, 67.4, 68, 68]).result, 'correct')
+  assert.equal(gesture('12.3{b (0 1)}', [67, 67.5, 67.5]).result, 'correct')
+  assert.equal(gesture('12.3{b (4 0)}', [69, 69, 68, 67, 67]).result, 'correct')
+  assert.equal(gesture('12.3{b (4 0)}', [67, 67, 67]).result, 'wrong')
+  assert.equal(gesture('12.3{b (4 4)}', [69, 69]).result, 'correct')
+})
+
+test('one mark per slide, including intermediate frets, an unpicked landing and open-ended slides', () => {
+  const slide = gesture('10.2{sl} 15.2', [69, 69, 70, 70, 72, 73, 74, 74])
+  assert.equal(slide.result, 'correct')
+  assert.equal(slide.step.technique?.landing?.fret, 15)
+  assert.equal(gesture('10.2{sl} 15.2', [74, 74, 74]).result, 'wrong')
+  assert.equal(gesture('10.2{sl} 15.2', [69, 70, 71, 73, 73]).result, 'wrong')
+  assert.equal(gesture('15.2{ss} 10.2', [74, 73, 71, 69, 69]).result, 'correct')
+  assert.equal(gesture('10.2{sib}', [67, 68, 69, 69]).result, 'correct')
+  assert.equal(gesture('10.2{sia}', [67, 68, 69, 69]).result, 'wrong')
+  assert.equal(gesture('10.2{sod}', [69, 68, 67]).result, 'correct')
+  assert.equal(gesture('10.2{sou}', [69, 68, 67]).result, 'wrong')
+  assert.equal(gesture('10.2{sl} 15.2', [69, 69, null, null, null, null, 74, 74]).result, 'wrong')
+})
+
+test('a slide across a barline requires the complete gesture in range, with no extra target at landing', () => {
+  const cache = lookup(String.raw`\title "edge" . :1 10.2{sl} | 15.2 | 17.2`)
+  const steps = practiceSteps(cache, 0)
+  assert.deepEqual(
+    steps.map((s) => [s.tick, s.end]),
+    [
+      [0, 7680],
+      [7680, 11520],
+    ],
+  )
+  cache.playbackRange = { startTick: 0, endTick: 3839 }
+  assert.equal(practiceSteps(cache, 0).length, 0)
+  cache.playbackRange = { startTick: 3840, endTick: 7679 }
+  assert.equal(practiceSteps(cache, 0).length, 0)
+})

@@ -6,10 +6,11 @@ import { feedback, noteLabel, type Reading } from './guitar'
 import { practiceSteps } from './practice'
 import { FollowJudge, type Mark } from './follow'
 import type { API } from './player'
+import { describe } from './technique'
 
 function heardLabel({ heard, step }: Mark) {
   if (!heard) return '未检出'
-  if (heard.midi === step.note.realValue && Math.abs(heard.cents) > 30)
+  if (!step.technique && heard.midi === step.note.realValue && Math.abs(heard.cents) > 30)
     return heard.cents > 0 ? '偏高' : '偏低'
   return noteLabel(heard.midi)
 }
@@ -33,27 +34,31 @@ const Results = memo(function Results({ api, marks }: { api: API; marks: Map<num
           ? '第 ' +
             (last.step.note.beat.voice.bar.index + 1) +
             ' 小节 · 目标 ' +
-            noteLabel(last.step.note.realValue) +
+            (last.step.technique ? describe(last.step.technique) : noteLabel(last.step.note.realValue)) +
             ' · ' +
-            (last.heard
-              ? '实弹 ' +
-                noteLabel(last.heard.midi) +
-                (last.result === 'wrong' ? ' · ' + feedback(last.step.note.realValue, last.heard) : '')
-              : '未检出')
+            (last.reason ??
+              (last.heard
+                ? '实弹 ' +
+                  noteLabel(last.heard.midi) +
+                  (last.result === 'wrong' ? ' · ' + feedback(last.step.note.realValue, last.heard) : '')
+                : '未检出'))
           : '正常播放即可跟弹 · 仅判断单音'}
       </span>
       {createPortal(
         <div className="score-marks">
           {list.map((mark) => {
-            const { note } = mark.step
+            const { note, technique } = mark.step
             const beats = api.boundsLookup?.findBeats(note.beat)
             const bounds = beats?.at(-1)
             if (!bounds) return null
-            const heads =
-              beats?.flatMap(
-                (b) => b.notes?.filter((n) => n.note.id === note.id).map((n) => n.noteHeadBounds) ?? [],
+            const headsFor = (id: number, boxes: typeof beats) =>
+              boxes?.flatMap(
+                (b) => b.notes?.filter((n) => n.note.id === id).map((n) => n.noteHeadBounds) ?? [],
               ) ?? []
+            const heads = headsFor(note.id, beats)
             const head = heads.at(-1)
+            const landing = technique?.landing
+            if (landing) heads.push(...headsFor(landing.id, api.boundsLookup?.findBeats(landing.beat)))
             const { y, h } = bounds.barBounds.visualBounds
             const center = head ? head.y + head.h / 2 : y + h / 2
             const tab = api.settings.display.staveProfile !== StaveProfile.Score
@@ -69,7 +74,7 @@ const Results = memo(function Results({ api, marks }: { api: API; marks: Map<num
               '第 ' +
               (note.beat.voice.bar.index + 1) +
               ' 小节 · ' +
-              noteLabel(note.realValue) +
+              (technique ? describe(technique) : noteLabel(note.realValue)) +
               ' · ' +
               (mark.result === 'correct' ? '弹对' : mark.result === 'missed' ? '未检出' : '弹错 ' + actual)
             return (
