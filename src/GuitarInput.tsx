@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Guitar, PlugsConnected, X } from '@phosphor-icons/react'
 import { WaitPractice, type PracticePlayer } from './WaitPractice'
+import { FollowPractice } from './FollowPractice'
 import {
   feedback,
   monitor,
@@ -229,8 +230,11 @@ export function GuitarInput({
                 : '首次授权可能短暂打开默认输入以读取设备名。只分析所选设备，不录音、不回放。')}
         </span>
       )}
-      {live && player && (
+      {live && player?.canWait && (
         <WaitPractice key={player.track + '-' + player.reset} player={player} reading={reading} />
+      )}
+      {live && player && (
+        <FollowPractice key={player.track} api={player.api} track={player.track} reading={reading} />
       )}
       <button className="close-input" aria-label="关闭吉他输入" onClick={close}>
         <X />

@@ -4,6 +4,7 @@ import { midi } from '@coderline/alphatab'
 import { fixture } from './fixture'
 import { quiet } from '../src/guitar'
 import { firstStep, practiceSteps, StrikeGate } from '../src/practice'
+import { FollowJudge, type Mark } from '../src/follow'
 
 function lookup(tex: string) {
   const generator = new midi.MidiFileGenerator(
@@ -55,6 +56,72 @@ test('skip rests, chords and harmonics without changing the score', () => {
 function tone(midi: number, cents = 0, db = -20) {
   return { db, pitch: { midi, cents, hz: 440 * 2 ** ((midi - 69 + cents / 100) / 12) } }
 }
+
+test('running playback scores the first stable attack, not a held note or an isolated sample', () => {
+  const steps = practiceSteps(lookup(String.raw`\title "grade" . :4 0.5 0.5 2.5 3.5`), 0)
+  const marks: Mark[] = []
+  const judge = new FollowJudge(steps, (m) => marks.push(m))
+  judge.position(0, 2)
+  for (const tick of [40, 120, 1050, 1130]) {
+    judge.position(tick, 2)
+    judge.read(tone(45), tick, 2)
+  }
+  judge.position(2040, 2)
+  judge.read(tone(47), 2040, 2)
+  judge.read(tone(49), 2120, 2)
+  judge.read(tone(49), 2200, 2)
+  judge.position(3050, 2)
+  judge.read(tone(48, -35), 3050, 2)
+  judge.read(tone(48, -35), 3130, 2)
+  judge.finish()
+  assert.deepEqual(
+    marks.map((m) => [m.result, m.heard?.midi]),
+    [
+      ['correct', 45],
+      ['missed', undefined],
+      ['wrong', 49],
+      ['wrong', 48],
+    ],
+  )
+})
+
+test('first reading anchors fast notes across a beat change, seeks skip unplayed notes', () => {
+  const steps = practiceSteps(lookup(String.raw`\title "fast" . :16 0.5 2.5 3.5 5.5`), 0)
+  const marks: Mark[] = []
+  const judge = new FollowJudge(steps, (m) => marks.push(m))
+  judge.position(0, 2)
+  judge.read(tone(45), 156, 2)
+  judge.position(246, 2)
+  judge.read(tone(45), 246, 2)
+  judge.seek()
+  judge.position(760, 2)
+  judge.read(tone(50), 765, 2)
+  judge.read(tone(50), 845, 2)
+  judge.finish()
+  assert.deepEqual(
+    marks.map((m) => [m.step.tick, m.result]),
+    [
+      [0, 'correct'],
+      [720, 'correct'],
+    ],
+  )
+})
+
+test('a ringing last note does not count again after a loop restart', () => {
+  const steps = practiceSteps(lookup(String.raw`\title "loop" . :1 0.5`), 0)
+  const marks: Mark[] = []
+  const judge = new FollowJudge(steps, (m) => marks.push(m))
+  for (let i = 0; i < 2; i++) {
+    judge.position(0, 1)
+    judge.read(tone(45), 10, 1)
+    judge.read(tone(45), 50, 1)
+    judge.finish()
+  }
+  assert.deepEqual(
+    marks.map((m) => m.result),
+    ['correct', 'missed'],
+  )
+})
 
 test('only stable, in-tune notes advance, including legato changes without silence', () => {
   const gate = new StrikeGate(quiet)

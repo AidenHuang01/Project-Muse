@@ -573,8 +573,15 @@ function App() {
         <GuitarInput
           target={ready ? targetAt(api, track, pos.currentTick) : null}
           player={
-            ready && api && !staff?.isPercussion && !editing && !dialog
-              ? { api, track, tick: pos.currentTick, onBar: setBar, reset: practiceReset }
+            ready && api && !staff?.isPercussion
+              ? {
+                  api,
+                  track,
+                  tick: pos.currentTick,
+                  onBar: setBar,
+                  reset: practiceReset,
+                  canWait: !editing && !dialog,
+                }
               : undefined
           }
           close={() => setShowGuitar(false)}

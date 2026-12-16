@@ -229,6 +229,7 @@ nav svg {
   border-radius: 5px;
 }
 .scroll {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -605,6 +606,64 @@ summary {
 }
 .guitar-input:has(.wait-row) .input-match {
   display: none;
+}
+.follow-row {
+  order: 4;
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+.follow-detail {
+  flex: 1;
+  color: var(--dim);
+}
+.app:has(.wait-row) :is(.follow-row, .score-marks) {
+  display: none;
+}
+.score-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.mark-ring {
+  position: absolute;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+.score-mark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 16px;
+  line-height: 16px;
+  min-width: 16px;
+  text-align: center;
+  border-radius: 4px;
+  background: #152a27;
+  font-weight: 700;
+  font-size: 12px;
+}
+.correct {
+  color: var(--accent);
+}
+.wrong {
+  color: #ff858d;
+}
+.missed {
+  color: #f3c573;
+}
+.score-mark.wrong {
+  background: #421f29;
+  padding: 0 2px;
+  font-size: 11px;
+}
+.score-mark.missed {
+  background: #382d1a;
 }
 .app:has(.wait-row) .at-cursor-beat {
   width: 2px;

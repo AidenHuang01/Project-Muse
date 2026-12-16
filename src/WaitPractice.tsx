@@ -10,6 +10,7 @@ export type PracticePlayer = {
   tick: number
   onBar: (bar: number) => void
   reset: number
+  canWait: boolean
 }
 
 type Run = {

@@ -38,7 +38,7 @@ export class StrikeGate {
   private locked: number | undefined
   private low: number
   private different = 0
-  private stable = 0
+  private candidate: number | undefined
   constructor(initial: Reading) {
     this.locked = initial.pitch?.midi
     this.low = initial.db
@@ -48,20 +48,28 @@ export class StrikeGate {
     return this.locked === midi
   }
 
-  accept({ db, pitch }: Reading, target: number) {
+  accept({ db, pitch }: Reading, target?: number) {
     if (this.locked !== undefined) {
       this.low = Math.min(this.low, db)
       this.different = pitch && pitch.midi !== this.locked ? this.different + 1 : 0
       if (db < -60 || db >= this.low + 7 || this.different >= 2) this.locked = undefined
     }
-    if (this.locked === target || pitch?.midi !== target || Math.abs(pitch.cents) > 30) {
-      this.stable = 0
+    if (
+      !pitch ||
+      this.locked === pitch.midi ||
+      (target !== undefined && (pitch.midi !== target || Math.abs(pitch.cents) > 30))
+    ) {
+      this.candidate = undefined
       return false
     }
-    if (++this.stable < 2) return false
-    this.stable = this.different = 0
+    if (this.candidate !== pitch.midi) {
+      this.candidate = pitch.midi
+      return false
+    }
+    this.candidate = undefined
+    this.different = 0
     this.low = db
-    this.locked = target
+    this.locked = pitch.midi
     return true
   }
 }
