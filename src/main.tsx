@@ -39,6 +39,8 @@ import {
   SidebarSimple,
 } from '@phosphor-icons/react'
 import { Sheet, type API, type Position, type Selection } from './player'
+import { GuitarInput } from './GuitarInput'
+import { targetAt } from './guitar'
 import type { Song } from './library'
 import '@fontsource-variable/geist'
 import './style.css'
@@ -150,6 +152,7 @@ function App() {
     [dialog, setDialog] = useState(''),
     [error, setError] = useState(''),
     [drag, setDrag] = useState(false)
+  const [showGuitar, setShowGuitar] = useState(false)
   const [api, setApi] = useState<API>(),
     [ready, setReady] = useState(false),
     [playing, setPlaying] = useState(false),
@@ -529,6 +532,13 @@ function App() {
           <CaretDown size={13} />
         </button>
         <span className="space" />
+        <button
+          aria-pressed={showGuitar}
+          className={showGuitar ? 'active' : ''}
+          onClick={() => setShowGuitar(!showGuitar)}
+        >
+          <Guitar /> 吉他输入
+        </button>
         <Button label="快捷键" click={() => setDialog('快捷键')}>
           <Keyboard />
         </Button>
@@ -549,6 +559,12 @@ function App() {
         )}
         {importButton}
       </header>
+      {showGuitar && (
+        <GuitarInput
+          target={ready ? targetAt(api, track, pos.currentTick) : null}
+          close={() => setShowGuitar(false)}
+        />
+      )}
       {!song ? (
         <article>
           <Guitar size={54} />
