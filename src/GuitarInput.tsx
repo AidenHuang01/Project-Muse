@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Guitar, PlugsConnected, X } from '@phosphor-icons/react'
 import { WaitPractice, type PracticePlayer } from './WaitPractice'
 import { FollowPractice } from './FollowPractice'
+import { Recorder } from './Recorder'
+import type { InputSource } from './capture'
 import {
   feedback,
   monitor,
@@ -33,15 +35,24 @@ export function GuitarInput({
   target,
   close,
   player,
+  playerReady,
+  recording,
+  lock,
+  openScore,
 }: {
+  recording: boolean
+  lock: (busy: boolean) => void
+  openScore: (file: File) => Promise<void>
   target: ReturnType<typeof targetAt>
   close: () => void
   player?: PracticePlayer
+  playerReady: boolean
 }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [id, setId] = useState('')
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState('')
+  const [source, setSource] = useState<InputSource>()
   const [error, setError] = useState('')
   const [reading, setReading] = useState(quiet)
   const session = useRef<AbortController | null>(null)
@@ -51,6 +62,7 @@ export function GuitarInput({
     session.current = null
     setBusy(false)
     setLive('')
+    setSource(undefined)
     setReading(quiet)
     setError(issue)
   }
@@ -149,6 +161,7 @@ export function GuitarInput({
       const detach = monitor(stream, ctx, setReading)
       signal.addEventListener('abort', detach)
       setLive(track.label || '音频输入')
+      setSource({ ctx, stream })
       setBusy(false)
     } catch (e) {
       if (!signal.aborted) stop(message(e))
@@ -165,7 +178,7 @@ export function GuitarInput({
         <Guitar weight="duotone" />
         <select
           aria-label="吉他输入设备"
-          disabled={busy || !devices.length}
+          disabled={busy || recording || !devices.length}
           value={id}
           title={live || '选择音频接口'}
           onChange={(e) => {
@@ -181,7 +194,7 @@ export function GuitarInput({
           ))}
         </select>
         {busy || live ? (
-          <button className="input-stop" onClick={() => stop()}>
+          <button className="input-stop" disabled={recording} onClick={() => stop()}>
             {busy ? '取消连接' : '断开'}
           </button>
         ) : (
@@ -227,16 +240,17 @@ export function GuitarInput({
               ? '正在连接，请允许浏览器访问麦克风…'
               : devices.length
                 ? '用音箱直接监听。拨单音测音高，跟谱时对照当前音符。'
-                : '首次授权可能短暂打开默认输入以读取设备名。只分析所选设备，不录音、不回放。')}
+                : '首次授权可能短暂打开默认输入以读取设备名。只有点「开始录音」才会保存音频。')}
         </span>
       )}
-      {live && player?.canWait && (
+      {live && playerReady && player?.canWait && (
         <WaitPractice key={player.track + '-' + player.reset} player={player} reading={reading} />
       )}
-      {live && player && (
+      {live && playerReady && player && (
         <FollowPractice key={player.track} api={player.api} track={player.track} reading={reading} />
       )}
-      <button className="close-input" aria-label="关闭吉他输入" onClick={close}>
+      <Recorder input={source} player={player} lock={lock} openScore={openScore} />
+      <button className="close-input" disabled={recording} aria-label="关闭吉他输入" onClick={close}>
         <X />
       </button>
     </div>

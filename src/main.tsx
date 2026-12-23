@@ -153,6 +153,7 @@ function App() {
     [error, setError] = useState(''),
     [drag, setDrag] = useState(false)
   const [showGuitar, setShowGuitar] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [practiceReset, setPracticeReset] = useState(0)
   function exitPractice() {
     setPracticeReset((n) => n + 1)
@@ -455,7 +456,7 @@ function App() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (busy) return
+      if (busy || document.querySelector('.take-modal[open]')) return
       if (e.key === 'Escape') setDialog('')
       if (!dialog && e.ctrlKey && e.key === 'z') {
         e.preventDefault()
@@ -544,6 +545,7 @@ function App() {
         <span className="space" />
         <button
           aria-pressed={showGuitar}
+          disabled={recording}
           className={showGuitar ? 'active' : ''}
           onClick={() => setShowGuitar(!showGuitar)}
         >
@@ -571,9 +573,13 @@ function App() {
       </header>
       {showGuitar && (
         <GuitarInput
+          recording={recording}
+          lock={setRecording}
+          openScore={upload}
           target={ready ? targetAt(api, track, pos.currentTick) : null}
+          playerReady={ready}
           player={
-            ready && api && !staff?.isPercussion
+            api && !staff?.isPercussion
               ? {
                   api,
                   track,

@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { importer, Settings } from '@coderline/alphatab'
 import { compare, load } from './score'
 import { revision, type Action } from './revision'
+import { recordings } from './takes'
 
 const root = process.env.MUSE_LIBRARY || '.library'
 const gp = /\.gp[34578x]?$/i
@@ -45,7 +46,11 @@ export async function library(req: IncomingMessage, res: ServerResponse) {
     )
       throw Error('仅支持本地访问')
     const u = new URL(req.url!, 'http://localhost')
-    const songs = catalog()
+    if (req.method === 'GET' && u.pathname === '/recordings') {
+      await recordings(root, req, res, u)
+      return
+    }
+    const songs = u.pathname === '/recordings' ? [] : catalog()
     if (req.method === 'GET' && u.pathname === '/songs') {
       reply(songs)
       return
@@ -99,6 +104,10 @@ export async function library(req: IncomingMessage, res: ServerResponse) {
       chunks.push(c)
     }
     const data = Buffer.concat(chunks)
+    if (u.pathname === '/recordings') {
+      await recordings(root, req, res, u, data)
+      return
+    }
     if (u.pathname === '/import') {
       const name = u.searchParams.get('name') || ''
       if (!gp.test(name)) throw Error('需要 Guitar Pro 文件')

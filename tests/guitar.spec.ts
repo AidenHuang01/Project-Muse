@@ -281,3 +281,103 @@ test('bend release and connected slide follow the played pitch path in both prac
   await expect(page.locator('.follow-detail')).toContainText('连滑 A4 → D5')
   await click('暂停')
 })
+
+test('records selected input, persists WAV and timed notes, reopens the GP draft after reload', async ({
+  page,
+}) => {
+  await guitarSimulator(page)
+  const score = fixture(String.raw`\title "Capture" \tempo 120 . :1 0.5 | 2.5`)
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'capture.gp',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(gp(score)),
+  })
+  await expect(page.locator('h1')).toHaveText('Capture')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const play = (hz: number) => page.evaluate((v) => (window as any).playNote(v), hz)
+  await button('吉他输入').click()
+  await button('授权并连接').click()
+  await expect(page.locator('.live-pitch')).toContainText('110.0 Hz')
+  await page.getByLabel('转谱速度').fill('105')
+  await button('开始录音').click()
+  await expect(button('停止录音并转谱')).toBeVisible()
+  await expect(button('关闭吉他输入')).toBeDisabled()
+  await expect(button('断开')).toBeDisabled()
+  await button('播放').click()
+  await page.waitForTimeout(350)
+  for (const hz of [123.47, 164.81]) {
+    await play(0)
+    await page.waitForTimeout(120)
+    await play(hz)
+    await page.waitForTimeout(380)
+  }
+  await button('停止录音并转谱').click()
+  await expect(page.locator('.rec-status')).toContainText('已保存 · 3 个音')
+  expect(await page.evaluate(() => (window as any).requests)).toHaveLength(2)
+  await page.reload()
+  await button('吉他输入').click()
+  await button('录音库').click()
+  const dialog = page.getByRole('dialog', { name: '录音库' })
+  await expect(dialog.locator('tbody tr')).toHaveCount(3)
+  await expect(dialog).toContainText('105 BPM')
+  const getFile = async (name: string) =>
+    page.request.get((await dialog.getByRole('link', { name, exact: true }).getAttribute('href'))!)
+  const data = await (await getFile('JSON')).json()
+  expect(data.notes.map((n: { midi: number }) => n.midi)).toEqual([45, 47, 52])
+  expect(data.reference.title).toBe('Capture')
+  expect(data.reference.positions.some((p: { playing: boolean }) => p.playing)).toBe(true)
+  expect(data.notes[1].startMs).toBeGreaterThan(350)
+  expect(data.notes[1].durationMs).toBeGreaterThan(280)
+  const wav = await (await getFile('WAV')).body()
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF')
+  expect(wav.readUInt32LE(40)).toBe(wav.length - 44)
+  expect(wav.length).toBeGreaterThan(data.sampleRate * 2)
+  await dialog.locator('tbody button').nth(1).click()
+  await expect
+    .poll(() => dialog.locator('audio').evaluate((el: HTMLAudioElement) => el.currentTime))
+    .toBeGreaterThan(0.4)
+  await button('导入并打开草谱').click()
+  await expect(page.locator('h1')).toContainText('Guitar Take')
+  await button('播放').click()
+  await expect(button('暂停')).toBeVisible()
+})
+
+test('recording silence saves audio without inventing a score', async ({ page }) => {
+  await guitarSimulator(page)
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('吉他输入')
+  await click('授权并连接')
+  await expect(page.locator('.live-pitch')).toContainText('110.0 Hz')
+  await page.evaluate(() => (window as any).playNote(0))
+  await page.waitForTimeout(200)
+  await click('开始录音')
+  await expect(page.getByLabel('停止录音并转谱')).toBeVisible()
+  await page.waitForTimeout(400)
+  await click('停止录音并转谱')
+  await expect(page.locator('.rec-status')).toContainText('没有检测到稳定的单音')
+  await click('录音库')
+  await expect(page.getByRole('link', { name: 'WAV', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'GP', exact: true })).toHaveCount(0)
+})
+
+test('records another take on the same input and saves captured blocks on device loss', async ({
+  page,
+}) => {
+  await guitarSimulator(page)
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('吉他输入')
+  await click('授权并连接')
+  await expect(page.locator('.live-pitch')).toContainText('110.0 Hz')
+  for (const unplug of [false, true]) {
+    await click('开始录音')
+    await expect(page.getByLabel('停止录音并转谱')).toBeVisible()
+    await page.waitForTimeout(500)
+    if (unplug) await page.evaluate(() => (window as any).captures.at(-1).dispatchEvent(new Event('ended')))
+    else await click('停止录音并转谱')
+    await expect(page.locator('.rec-status')).toContainText('已保存 · 1 个音')
+  }
+  await click('录音库')
+  await expect(page.getByRole('dialog', { name: '录音库' }).locator('tbody tr')).toHaveCount(1)
+  const select = page.getByLabel('选择录音')
+  expect(await select.locator('option').count()).toBeGreaterThanOrEqual(2)
+})

@@ -1,0 +1,120 @@
+.record-row,
+.take-files,
+.take-meta,
+.record-row label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.record-row {
+  order: 5;
+  flex-basis: 100%;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  gap: 8px 16px;
+  color: var(--dim);
+}
+.record-row button,
+.record-row a {
+  min-height: 30px;
+}
+.record-row .rec-start,
+.record-row .rec-now {
+  color: #ff969b;
+  background: #42262e;
+}
+.record-row .rec-now {
+  color: #fff;
+  background: #aa3446;
+}
+.record-row input[type='number'] {
+  width: 72px;
+  padding: 5px 8px;
+}
+.record-row input::placeholder {
+  color: #f0f2f6;
+}
+.rec-status,
+.rec-error {
+  flex: 1;
+  min-width: 140px;
+}
+.rec-error {
+  color: #ff9b95;
+  overflow-wrap: anywhere;
+}
+.take-modal {
+  margin: auto;
+  padding: 0;
+  width: min(660px, 94vw);
+  max-height: 88dvh;
+  border-radius: 14px;
+  background: #191d21;
+  color: #eef1f6;
+  border: 1px solid #40454e;
+}
+.take-modal::backdrop {
+  background: #07090ccb;
+}
+.take-modal > div {
+  padding: 22px;
+}
+.take-modal select,
+.take-modal audio,
+.take-modal table {
+  width: 100%;
+}
+.take-modal audio {
+  height: 38px;
+}
+.take-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.take-files,
+.take-meta {
+  margin: 14px 0;
+}
+.take-meta {
+  color: var(--dim);
+  gap: 20px;
+}
+.take-modal small,
+.take-modal code {
+  display: block;
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.take-table {
+  max-height: 32vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.take-table table {
+  border-spacing: 0;
+  text-align: center;
+}
+.take-table th {
+  background: #252a30;
+  position: sticky;
+  top: 0;
+  padding: 9px 3px;
+  font-weight: 500;
+  color: #ccd1d8;
+}
+.take-table td {
+  border-top: 1px solid var(--line);
+  padding: 2px;
+}
+.take-table button {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
