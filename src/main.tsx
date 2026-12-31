@@ -147,7 +147,7 @@ function Channel({
 const zero = { currentTime: 0, endTime: 0, currentTick: 0, endTick: 0, originalTempo: 0 }
 function App() {
   const [songs, setSongs] = useState<Song[]>([]),
-    [id, setId] = useState(localStorage.song || ''),
+    [id, setId] = useState<string>(localStorage.song || ''),
     [version, setVersion] = useState(''),
     [dialog, setDialog] = useState(''),
     [error, setError] = useState(''),
@@ -190,6 +190,9 @@ function App() {
     [future, setFuture] = useState<string[]>([]),
     [editing, setEditing] = useState(false)
   const seek = useRef(0)
+  const pendingOpen = useRef(0)
+  const refreshSerial = useRef(0)
+  const appliedSerial = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const song = songs.find((s) => s.id === id) ?? songs[0],
     versions = song?.versions ?? [],
@@ -356,6 +359,8 @@ function App() {
     total = score?.masterBars.length ?? 1,
     mb = score?.masterBars[bar - 1]
   function open(key: string, name = '') {
+    pendingOpen.current++
+    seek.current = 0
     setPast([])
     setFuture([])
     setMode('当前')
@@ -373,8 +378,13 @@ function App() {
     }
   }
   async function refresh() {
-    const s = await request('songs')
+    const serial = ++refreshSerial.current
+    const s: Song[] = await request('songs')
+    // A slower poll may still have the library from before the last import.
+    if (serial < appliedSerial.current) return
+    appliedSerial.current = serial
     setSongs((prev) => (JSON.stringify(prev) === JSON.stringify(s) ? prev : s))
+    setId((prev) => (s.some((entry) => entry.id === prev) ? prev : (s[0]?.id ?? '')))
   }
   useEffect(() => {
     const run = () => refresh().catch((e) => setError(String(e)))
@@ -392,12 +402,14 @@ function App() {
   }, [url])
   async function upload(f?: File) {
     if (!f) return
+    const selection = ++pendingOpen.current
     try {
       const r = await request('import?name=' + encodeURIComponent(f.name), f)
-      open(r.id)
       await refresh()
+      // Always keep both files, but respect the user's last selection.
+      if (selection === pendingOpen.current) open(r.id)
     } catch (e) {
-      setError(String(e))
+      if (selection === pendingOpen.current) setError(String(e))
     }
   }
   useEffect(() => {

@@ -313,3 +313,36 @@ test('re-optimizing a split strum replaces both diagrams with a single consisten
   await button('一键对比').click()
   await expect(names).toHaveCount(1)
 })
+
+test('a late import cannot switch the score after a second selection', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  let release!: () => void
+  const delayed = new Promise<void>((resolve) => { release = resolve })
+  const started = page.waitForRequest('**/api/import?name=slow.gp')
+  await page.route('**/api/import?name=slow.gp', async (route) => {
+    await delayed
+    await route.continue()
+  })
+  await page.goto('/')
+  const upload = (title: string) =>
+    page.locator('input[type=file]').setInputFiles({
+      name: title + '.gp',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(gp(fixture('\\title "' + title + '" . :1 0.5'))),
+    })
+  await upload('slow')
+  await started
+  await upload('recent')
+  await expect(page.locator('h1')).toHaveText('recent')
+  await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled()
+  const id = await page.evaluate(() => localStorage.song)
+  const slow = page.waitForResponse('**/api/import?name=slow.gp')
+  release()
+  await slow
+  await page.getByRole('button', { name: '乐谱库', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText('slow', { exact: false }).first()).toBeVisible()
+  await expect(page.locator('h1')).toHaveText('recent')
+  expect(await page.evaluate(() => localStorage.song)).toBe(id)
+  expect(errors).toEqual([])
+})
