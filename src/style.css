@@ -712,3 +712,36 @@ summary {
     flex-basis: 100%;
   }
 }
+
+.tempo-controls .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tempo-controls .row button {
+  min-height: 32px;
+}
+.tempo-controls input[type='number'] {
+  font-size: 23px;
+  font-weight: 600;
+  text-align: center;
+  width: 94px;
+  appearance: textfield;
+}
+.tempo-controls input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.tempo-controls strong {
+  color: var(--accent);
+  font-size: 19px;
+}
+.tempo-controls input[type='range'] {
+  margin: 24px 0 15px;
+}
+.tempo-controls p {
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+.tempo-controls p[role='alert'] {
+  color: #ff9b95;
+}

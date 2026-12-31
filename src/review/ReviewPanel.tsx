@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
 import { ChartLineUp, DownloadSimple, MusicNotes, WarningCircle } from '@phosphor-icons/react'
 import type { Song } from '../library'
-import type { SavedReview, ScoreMeta } from './api'
+import type { SavedReview, ScoreMeta, Rehearsal } from './api'
 import type { NoteFile, ReviewOptions } from './index'
 import { ReviewTransport } from './ReviewTransport'
 import { ReviewResults } from './ReviewResults'
@@ -59,8 +59,10 @@ function Seconds({
 export const ReviewPanel = memo(function ReviewPanel({
   data,
   audio,
+  rehearse,
 }: {
   data: NoteFile
+  rehearse: (r: Rehearsal) => void
   audio: RefObject<HTMLAudioElement | null>
 }) {
   const ref = data.reference
@@ -194,6 +196,28 @@ export const ReviewPanel = memo(function ReviewPanel({
       setReport(result)
       setHistory((prev) => [result.name, ...prev])
       setChanged(false)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy('')
+    }
+  }
+  async function practice(from: number, to: number, bpm?: number, figure?: Rehearsal['figure']) {
+    const source = report?.reference,
+      c = report?.comparison
+    if (!source || !c?.reliable || busy || changed) return
+    setBusy('正在打开乐谱…')
+    try {
+      // The original version may have been replaced externally since this dialog opened.
+      const score = await request<ScoreMeta>(
+        'review?' +
+          new URLSearchParams({ id: source.songId, file: source.version, v: String(source.modified) }),
+      )
+      if (!mounted.current) return
+      if (!score.tracks.some((t) => t.index === c.track) || from < 1 || to > score.bars || from > to)
+        throw Error('无法定位复盘对应的小节和音轨')
+      audio.current?.pause()
+      rehearse({ source, track: c.track, from, to, bpm, figure })
     } catch (e) {
       setError(String(e))
     } finally {
@@ -428,7 +452,11 @@ export const ReviewPanel = memo(function ReviewPanel({
                   报告 JSON
                 </a>
               </div>
-              <ReviewResults report={report} listen={listen} />
+              <ReviewResults
+                report={report}
+                listen={listen}
+                practice={changed || busy ? undefined : practice}
+              />
             </>
           ) : (
             <div className="rv-empty">

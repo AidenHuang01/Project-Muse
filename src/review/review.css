@@ -387,3 +387,24 @@
     padding-inline: 7px;
   }
 }
+
+.rv-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rv-panel .rv-loop {
+  margin-left: auto;
+  background: #253d37;
+  color: var(--accent);
+  min-height: 27px;
+  font-size: 12px;
+  gap: 6px;
+}
+.rv-panel .rv-loop svg {
+  font-size: 15px;
+}
+.rv-focus {
+  margin-top: 10px;
+}

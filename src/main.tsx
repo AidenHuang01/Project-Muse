@@ -40,6 +40,8 @@ import {
 } from '@phosphor-icons/react'
 import { Sheet, type API, type Position, type Selection } from './player'
 import { GuitarInput } from './GuitarInput'
+import { TempoControls, displayTempo, percentage, tempoSpeed } from './TempoControls'
+import type { Rehearsal } from './review/api'
 import { targetAt } from './guitar'
 import type { Song } from './library'
 import '@fontsource-variable/geist'
@@ -177,6 +179,7 @@ function App() {
     [count, setCount] = useState(false),
     [volume, setVolume] = useState(90)
   const [loop, setLoop] = useState(false),
+    [figure, setFigure] = useState<Rehearsal['figure']>(),
     [from, setFrom] = useState(1),
     [to, setTo] = useState(4),
     [side, setSide] = useState(window.innerWidth > 740)
@@ -190,6 +193,7 @@ function App() {
     [future, setFuture] = useState<string[]>([]),
     [editing, setEditing] = useState(false)
   const seek = useRef(0)
+  const rehearsal = useRef<Rehearsal | undefined>(undefined)
   const pendingOpen = useRef(0)
   const refreshSerial = useRef(0)
   const appliedSerial = useRef(0)
@@ -363,8 +367,10 @@ function App() {
     staff = score?.tracks[track]?.staves[0],
     total = score?.masterBars.length ?? 1,
     mb = score?.masterBars[bar - 1]
+  const baseTempo = Math.round((pos.originalTempo || score?.tempo || 120) * 100) / 100
   function open(key: string, name = '') {
     pendingOpen.current++
+    rehearsal.current = undefined
     seek.current = 0
     setPast([])
     setFuture([])
@@ -403,6 +409,7 @@ function App() {
     setApi(undefined)
     setPos(zero)
     setLoop(false)
+    setFigure(undefined)
     setSelection(undefined)
   }, [url])
   async function upload(f?: File) {
@@ -425,32 +432,83 @@ function App() {
       api.masterVolume = volume / 100
     }
   }, [api, ready, speed, metro, count, volume])
-  function range(on: boolean, start = from, end = to) {
-    if (!api?.tickCache || !score) return
+  function range(on: boolean, start = from, end = to, player = api, part?: Rehearsal['figure']) {
+    if (!player?.tickCache || !player.score) return
+    const score = player.score
     if (
       on &&
-      (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end > total || start > end)
+      (!Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < 1 ||
+        end > score.masterBars.length ||
+        start > end)
     ) {
       setError('请检查小节范围')
       return
     }
-    const lookup = api.tickCache
-    const first = lookup.getMasterBarStart(score.masterBars[on ? start - 1 : 0])
-    const last = on
-      ? lookup.masterBars.find((m) => m.start >= first && m.masterBar.index === end - 1)
-      : null
-    if (on && !last) {
+    const lookup = player.tickCache
+    const first = part?.startTick ?? lookup.getMasterBarStart(score.masterBars[on ? start - 1 : 0])
+    const last = on ? lookup.masterBars.find((m) => m.end > first && m.masterBar.index === end - 1) : null
+    const lastTick = part?.endTick ?? last?.end
+    if (
+      on &&
+      (!last ||
+        lastTick === undefined ||
+        lastTick <= first ||
+        lastTick > last.end ||
+        lastTick <= last.start ||
+        !lookup.masterBars.some(
+          (m) => m.masterBar.index === start - 1 && m.start <= first && first < m.end,
+        ))
+    ) {
       setError('找不到可播放的小节')
       return
     }
     exitPractice()
-    api.playbackRange = last ? { startTick: first, endTick: last.end - 1 } : null
-    api.isLooping = on
+    player.playbackRange = lastTick !== undefined ? { startTick: first, endTick: lastTick - 1 } : null
+    player.isLooping = on
     setLoop(on)
+    setFigure(part)
     if (on) {
-      api.tickPosition = first
-      reveal(api, start)
+      player.tickPosition = first
+      setBar(start)
+      reveal(player, start)
     }
+    return true
+  }
+  function prepareLoop(a: API, r: Rehearsal) {
+    if (!a.score?.tracks[r.track] || !a.tickCache) {
+      setError('找不到复盘对应的音轨')
+      return
+    }
+    if (!range(true, r.from, r.to, a, r.figure)) return
+    const first = a.tickCache.masterBars.find(
+      (m) => m.masterBar.index === r.from - 1 && m.end > (r.figure?.startTick ?? -1),
+    )
+    const tempo =
+      first?.tempoChanges.filter((c) => c.tick <= (r.figure?.startTick ?? first.start)).at(-1)?.tempo ||
+      a.score.tempo
+    if (r.bpm && tempo) setSpeed(tempoSpeed(Math.round(r.bpm), tempo))
+  }
+  function rehearse(r: Rehearsal) {
+    const target = songs.find((s) => s.id === r.source.songId)
+    const v = target?.versions.find((v) => v.name === r.source.version && v.time === r.source.modified)
+    if (!target || !v) throw Error('复盘对应的乐谱已更改或移除，请重新分析')
+    const loaded = song?.id === target.id && url === source(v.name)
+    api?.pause()
+    if (!loaded || file !== v) open(target.id, v.name)
+    else {
+      setVersion(v.name)
+      setMode('当前')
+      setEditing(false)
+      setError('')
+    }
+    setTrack(r.track)
+    setSelection(undefined)
+    setFrom(r.from)
+    setTo(r.to)
+    if (loaded && api && ready) prepareLoop(api, r)
+    else rehearsal.current = r
   }
   function reveal(a: API, i: number) {
     const top = a.boundsLookup?.findMasterBarByIndex(i - 1)?.realBounds.y
@@ -462,7 +520,8 @@ function App() {
     if (api?.tickCache && score?.masterBars[i - 1]) {
       exitPractice()
       if (loop && (i < from || i > to)) range(false)
-      api.tickPosition = api.tickCache.getMasterBarStart(score.masterBars[i - 1])
+      api.tickPosition =
+        figure && i === from ? figure.startTick : api.tickCache.getMasterBarStart(score.masterBars[i - 1])
       setBar(i)
       reveal(api, i)
     }
@@ -593,6 +652,7 @@ function App() {
           recording={recording}
           lock={setRecording}
           openScore={upload}
+          rehearse={rehearse}
           target={ready ? targetAt(api, track, pos.currentTick) : null}
           playerReady={ready}
           player={
@@ -670,7 +730,10 @@ function App() {
                 <span className="space" />
                 <div className="meta">
                   <MusicNote weight="fill" />
-                  {Math.round(pos.originalTempo || score?.tempo || 0)} BPM <i />
+                  <span title={'当前位置原速 ' + baseTempo + ' BPM'}>
+                    {score ? displayTempo(baseTempo, speed) : '—'} BPM
+                  </span>{' '}
+                  <i />
                   {mb?.timeSignatureNumerator}/{mb?.timeSignatureDenominator}
                   <i />
                   {staff?.isPercussion ? '打击乐' : staff?.tuning.slice().reverse().map(pitch).join(' ')}
@@ -729,9 +792,19 @@ function App() {
                 >
                   <PencilSimple />
                 </Button>
-                <button disabled={!ready} onClick={() => setDialog('练习范围')}>
+                <button
+                  disabled={!ready}
+                  onClick={() => setDialog('练习范围')}
+                  aria-label={'小节 ' + from + '–' + to}
+                  title={
+                    figure
+                      ? '从第 ' + from + ' 小节第 ' + figure.beat + ' 拍起，循环 ' + figure.count + ' 拍'
+                      : '练习范围'
+                  }
+                >
                   <Repeat />
                   小节 {from}–{to}
+                  {figure && <span className="matched">· {figure.count} 拍</span>}
                   <CaretDown size={12} />
                 </button>
                 <button
@@ -819,6 +892,14 @@ function App() {
                       }}
                       onReady={(a) => {
                         setReady(true)
+                        const r = rehearsal.current
+                        if (r && r.source.songId === song.id) {
+                          rehearsal.current = undefined
+                          if (file?.name === r.source.version && file.time === r.source.modified)
+                            prepareLoop(a, r)
+                          else setError('复盘对应的乐谱版本已变化')
+                          return
+                        }
                         if (seek.current && a.tickCache && a.score) {
                           const n = Math.min(seek.current, a.score.masterBars.length)
                           a.tickPosition = a.tickCache.getMasterBarStart(a.score.masterBars[n - 1])
@@ -835,7 +916,23 @@ function App() {
                       onPosition={setPos}
                       onSelect={(s) => {
                         exitPractice()
-                        if (loop && (s.bar < from || s.bar > to)) range(false)
+                        const beat =
+                          score?.tracks[s.track]?.staves[s.staff]?.bars[s.bar - 1]?.voices[s.voice]?.beats[
+                            s.beat
+                          ]
+                        const tick =
+                          beat && api?.tickCache
+                            ? api.tickCache.getMasterBarStart(beat.voice.bar.masterBar) + beat.playbackStart
+                            : undefined
+                        if (
+                          loop &&
+                          (s.bar < from ||
+                            s.bar > to ||
+                            (figure &&
+                              tick !== undefined &&
+                              (tick < figure.startTick || tick >= figure.endTick)))
+                        )
+                          range(false)
                         setSelection(s)
                         setBar(s.bar)
                         if (editing) setDialog('编辑音符')
@@ -901,7 +998,7 @@ function App() {
                 </Button>
                 <i />
                 <button onClick={() => setDialog('播放速度')}>
-                  {speed}% <CaretDown size={13} />
+                  {percentage(speed)} <CaretDown size={13} />
                 </button>
               </div>
               <div className="row volume">
@@ -1005,30 +1102,16 @@ function App() {
                   {i ? v.name : '原始文件'} <small>{new Date(v.time).toLocaleString()}</small>
                 </button>
               ))}
-            {dialog === '播放速度' && (
-              <>
-                <h1>{speed}%</h1>
-                <input
-                  aria-label="变速"
-                  type="range"
-                  min="25"
-                  max="200"
-                  value={speed}
-                  onChange={(e) => setSpeed(+e.target.value)}
-                />
-                <p />
-                <div className="row">
-                  {[25, 50, 75, 100, 150, 200].map((n) => (
-                    <button key={n} onClick={() => setSpeed(n)}>
-                      {n}%
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+            {dialog === '播放速度' && <TempoControls tempo={baseTempo} speed={speed} change={setSpeed} />}
             {dialog === '练习范围' && (
               <>
                 {controls}
+                {figure && (
+                  <p>
+                    正在从第 {from} 小节第 {figure.beat} 拍起循环 {figure.count}{' '}
+                    拍。点「循环练习」改为按整小节循环。
+                  </p>
+                )}
                 <p />
                 <div className="row">
                   <button

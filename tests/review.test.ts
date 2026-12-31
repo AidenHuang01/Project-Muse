@@ -189,6 +189,8 @@ test('repeated figures use recurring first notes even with missing pull-offs and
   const c = review(take(notes), score, { from: 1, to: 3 }).comparison!
   const run = c.figures[0]
   assert.equal(run.count, 8)
+  assert.equal(run.startTick, 0)
+  assert.equal(run.endTick, 8 * 960)
   assert.equal(run.bpm, 90.9)
   assert.equal(run.firstBpm, 100)
   assert.equal(run.lastBpm, 83.3)

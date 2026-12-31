@@ -3,6 +3,7 @@ import { Guitar, PlugsConnected, X } from '@phosphor-icons/react'
 import { WaitPractice, type PracticePlayer } from './WaitPractice'
 import { FollowPractice } from './FollowPractice'
 import { Recorder } from './Recorder'
+import type { Rehearsal } from './review/api'
 import type { InputSource } from './capture'
 import {
   feedback,
@@ -39,7 +40,9 @@ export function GuitarInput({
   recording,
   lock,
   openScore,
+  rehearse,
 }: {
+  rehearse: (r: Rehearsal) => void
   recording: boolean
   lock: (busy: boolean) => void
   openScore: (file: File) => Promise<void>
@@ -249,7 +252,7 @@ export function GuitarInput({
       {live && playerReady && player && (
         <FollowPractice key={player.track} api={player.api} track={player.track} reading={reading} />
       )}
-      <Recorder input={source} player={player} lock={lock} openScore={openScore} />
+      <Recorder input={source} player={player} lock={lock} openScore={openScore} rehearse={rehearse} />
       <button className="close-input" disabled={recording} aria-label="关闭吉他输入" onClick={close}>
         <X />
       </button>

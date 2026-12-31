@@ -7,6 +7,15 @@ import type { Review, ReviewOptions } from './index'
 import type { Song } from '../library'
 
 export type ScoreLink = { songId: string; version: string; modified: number; title: string }
+export type FigureLoop = { startTick: number; endTick: number; beat: number; count: number }
+export type Rehearsal = {
+  source: ScoreLink
+  track: number
+  from: number
+  to: number
+  bpm?: number
+  figure?: FigureLoop
+}
 export type SavedReview = Review & {
   name: string
   savedAt: string

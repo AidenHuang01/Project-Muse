@@ -223,6 +223,8 @@ export function repeatedFigures(events: Event[]) {
         toBar: events[after - 1].bar,
         beat: first.beat,
         pass: first.pass,
+        startTick: first.tick,
+        endTick: first.tick + count * quarter,
         startMs: points[0].ms,
         endMs: points.at(-1)!.ms,
         bpm,

@@ -6,10 +6,17 @@ import type { SavedReview } from '../src/review/api'
 const headers = { 'x-muse': '1' }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-async function sample(request: APIRequestContext, withClock = false) {
+async function sample(request: APIRequestContext, withClock = false, secondTrack = false) {
   const bar = Array(4).fill('15.1{h} 12.1 15.2 12.1').join(' ')
+  const first = secondTrack ? bar.replace('15.1', '14.1') : bar
   const s = fixture(
-    String.raw`\title "Review study" \tempo 180 . :16 ` + bar + ' | :16 ' + bar + ' | :1 15.1',
+    String.raw`\title "Review study" \tempo 180 . ` +
+      (secondTrack ? String.raw`\track "Bass" :1 0.5 | 2.5 | 0.5 \track "Practice lead" ` : '') +
+      ':16 ' +
+      first +
+      ' | :16 ' +
+      bar +
+      ' | :1 15.1',
   )
   const file = Buffer.from(gp(s))
   const uploaded = await request.post('/api/import?name=study.gp', { headers, data: file })
@@ -18,6 +25,7 @@ async function sample(request: APIRequestContext, withClock = false) {
   const song = (await (await request.get('/api/songs')).json()).find((s: { id: string }) => s.id === id)
   const v = song.versions[0]
   const notes = Array.from({ length: 33 }, (_, i) => [79, 76, 74, 76][i % 4])
+  if (secondTrack) notes[0] = 78
   const rate = 48000,
     pcm = new Int16Array(rate * 5.5)
   for (const [i, n] of notes.entries()) {
@@ -33,7 +41,7 @@ async function sample(request: APIRequestContext, withClock = false) {
         version: v.name,
         modified: v.time,
         title: song.title,
-        track: 0,
+        track: secondTrack ? 1 : 0,
         range: { from: 1, to: 3 },
         positions: notes.map((_, i) => ({ ms: 300 + i * 150, tick: i * 240, playing: true })),
       }
@@ -150,9 +158,70 @@ test('recording reference pins the exact version and clock, rejects stale scores
   const base = '/api/review?take=' + take
   const invalid = base + '&id=' + id + '&file=' + v.name + '&v=12'
   expect((await request.post(invalid, { data: {}, headers })).status()).toBe(400)
+  expect((await request.get('/api/file?id=' + id + '&file=' + v.name + '&v=12')).status()).toBe(400)
   expect((await request.post(base, { data: {} })).status()).toBe(400)
   expect((await request.get(base + '&name=../notes.json')).status()).toBe(400)
   expect((await request.get('/api/review?take=..&wave=1')).status()).toBe(400)
   expect((await request.post(base, { headers, data: { startMs: 900, endMs: 1 } })).status()).toBe(400)
   expect(await (await request.get(base)).json()).toHaveLength(2)
+})
+
+test('reopen the exact take reference, loop a figure or bar and play at a precise BPM', async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { id, take } = await sample(request, true, true)
+  const other = fixture(String.raw`\title "Another piece" \tempo 120 . :1 0.1`)
+  await request.post('/api/import?name=other.gp', { headers, data: Buffer.from(gp(other)) })
+  await open(page, take)
+  await expect(page.locator('h1')).toHaveText('Another piece')
+  await button(page, '分析并保存').click()
+  await button(page, '循环练习音型第 1–2 小节').click({ timeout: 8000 })
+  await expect(page.getByRole('dialog', { name: '录音库' })).not.toBeVisible()
+  await expect(page.locator('h1')).toHaveText('Review study')
+  await expect(page.locator('section.selected')).toContainText('Practice lead')
+  expect(await page.evaluate(() => localStorage.song)).toBe(id)
+  await expect(button(page, '小节 1–2')).toContainText('7 拍')
+  await expect
+    .poll(async () => Math.abs(+(await page.getByLabel('进度', { exact: true }).inputValue()) - 960))
+    .toBeLessThan(3)
+  await expect(button(page, '循环')).toHaveClass(/active/)
+  await expect(button(page, '播放')).toBeEnabled()
+  await expect(page.locator('.meta')).toContainText('100 BPM')
+  await button(page, '55.6%').click()
+  const bpm = page.getByLabel('练习 BPM')
+  await bpm.fill('90')
+  await button(page, '提高 1 BPM').click()
+  await expect(bpm).toHaveValue('91')
+  await expect(page.locator('.meta')).toContainText('91 BPM')
+  await button(page, '降低 1 BPM').click()
+  await expect(bpm).toHaveValue('90')
+  await bpm.fill('20')
+  await expect(page.getByRole('alert')).toContainText('45 至 360')
+  await bpm.press('Enter')
+  await expect(bpm).toHaveValue('90')
+  await button(page, '关闭').click()
+  await expect(button(page, '50%')).toBeVisible()
+  await button(page, '录音库').click()
+  await button(page, '演奏复盘').click()
+  await button(page, '回听第 2 小节').click()
+  await button(page, '循环练习第 2 小节').click()
+  await expect(button(page, '小节 2–2')).toBeVisible()
+  await expect(page.locator('.meta')).toContainText('100 BPM')
+  const progress = page.getByLabel('进度', { exact: true })
+  await expect.poll(async () => +(await progress.inputValue())).toBeGreaterThanOrEqual(3839)
+  await button(page, '播放').click()
+  await expect.poll(async () => +(await progress.inputValue())).toBeGreaterThan(4300)
+  const rate = await progress.evaluate(async (el: HTMLInputElement) => {
+    const start = +el.value,
+      t = performance.now()
+    await new Promise((r) => setTimeout(r, 1100))
+    return ((+el.value - start) * 60000) / (960 * (performance.now() - t))
+  })
+  expect(rate).toBeGreaterThan(88)
+  expect(rate).toBeLessThan(112)
+  await button(page, '停止').click()
+  expect(errors).toEqual([])
 })

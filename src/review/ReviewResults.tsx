@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Play, X } from '@phosphor-icons/react'
+import { Play, Repeat, X } from '@phosphor-icons/react'
 import type { Comparison, Review } from './index'
 import type { Listen } from './ReviewTransport'
+import type { FigureLoop } from './api'
 
 const section = (a: number, b: number) => (a === b ? '第 ' + a + ' 小节' : '第 ' + a + '–' + b + ' 小节')
 const seconds = (n: number) => (n / 1000).toFixed(2) + ' s'
@@ -9,6 +10,37 @@ const sign = (n?: number, unit = '') => (n == null ? '—' : (n > 0 ? '+' : '') 
 const pass = (n: number, c: Comparison) => (c.passes > 1 ? '第 ' + n + ' 遍 · ' : '')
 const labels = { hit: '命中', missed: '未检出', wrong: '音高偏差', uncertain: '待核对' }
 type DetailProps = { c: Comparison; listen: Listen }
+type Practice = (from: number, to: number, bpm?: number, figure?: FigureLoop) => void
+
+function LoopLink({
+  from,
+  to,
+  bpm,
+  practice,
+  figure,
+}: {
+  from?: number
+  to?: number
+  bpm?: number
+  practice?: Practice
+  figure?: FigureLoop
+}) {
+  if (!from || !to || from > to) return null
+  const title = (figure ? '循环练习音型' : '循环练习') + section(from, to)
+  return (
+    <button
+      className="rv-loop"
+      disabled={!practice}
+      onClick={() => practice?.(from, to, bpm, figure)}
+      title={practice ? title + '，回到参考谱待命' : '设置已改，请先重新分析'}
+      aria-label={title}
+    >
+      <Repeat />
+      {figure ? '练音型' : from === to ? '练这小节' : '练这段'}
+      {bpm ? ' · ' + Math.round(bpm) + ' BPM' : ''}
+    </button>
+  )
+}
 
 function Stat({
   label,
@@ -58,7 +90,7 @@ function Activity({ activity: a, listen }: { activity: Review['activity']; liste
   )
 }
 
-function Figures({ c, listen }: DetailProps) {
+function Figures({ c, listen, practice }: DetailProps & { practice?: Practice }) {
   return c.figures.map((f, i) => (
     <div className="rv-figure" key={i}>
       <div className="rv-row">
@@ -76,6 +108,17 @@ function Figures({ c, listen }: DetailProps) {
             前后段 {f.firstBpm} → {f.lastBpm}
           </span>
         ) : null}
+        <LoopLink
+          from={f.bar}
+          to={f.toBar}
+          bpm={f.bpm}
+          practice={practice}
+          figure={
+            f.startTick != null && f.endTick != null
+              ? { startTick: f.startTick, endTick: f.endTick, count: f.count, beat: f.beat }
+              : undefined
+          }
+        />
       </div>
       <div className="rv-slots">
         {f.slots.map((slot, j) => (
@@ -291,9 +334,18 @@ function EventList({ c, listen, focus, clear }: { focus?: Focus; clear: () => vo
   )
 }
 
-export function ReviewResults({ report: r, listen }: { report: Review; listen: Listen }) {
+export function ReviewResults({
+  report: r,
+  listen,
+  practice,
+}: {
+  report: Review
+  listen: Listen
+  practice?: Practice
+}) {
   const c = r.comparison
   const [focus, select] = useState<Focus>()
+  const selected = focus && c?.bars.find((b) => b.bar === focus.bar && b.pass === focus.pass)
   return (
     <>
       <div className="rv-context">
@@ -305,6 +357,7 @@ export function ReviewResults({ report: r, listen }: { report: Review; listen: L
             {c.mode === 'playback'
               ? '跟谱时钟 · ' + c.passes + ' 遍'
               : '自由演奏 · ' + (c.located ? '自动定位' : '指定小节')}
+            <LoopLink from={c.from} to={c.to} bpm={c.bpm} practice={practice} />
           </>
         )}
       </div>
@@ -336,8 +389,17 @@ export function ReviewResults({ report: r, listen }: { report: Review; listen: L
       {r.warnings.length > 0 && <p className="rv-note">{r.warnings.join(' ')}</p>}
       {c?.reliable && (
         <>
-          <Figures c={c} listen={listen} />
+          <Figures c={c} listen={listen} practice={practice} />
           <SpeedChart c={c} listen={listen} focus={focus} select={select} />
+          {selected && (
+            <div className="rv-row rv-focus">
+              <span>
+                {pass(selected.pass, c)}
+                {section(selected.bar, selected.bar)} · 命中 {selected.hits}/{selected.targets}
+              </span>
+              <LoopLink from={selected.bar} to={selected.bar} bpm={selected.bpm} practice={practice} />
+            </div>
+          )}
           <EventList
             key={focus ? focus.pass + '-' + focus.bar : 'all'}
             c={c}

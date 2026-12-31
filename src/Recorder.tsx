@@ -3,6 +3,7 @@ import { Record, Stop, Waveform, X, DownloadSimple, MusicNotesSimple } from '@ph
 import { capture, takeSettings, type InputSource } from './capture'
 import { ReviewPanel } from './review/ReviewPanel'
 import type { NoteFile } from './review'
+import type { Rehearsal } from './review/api'
 import type { Take, TakeSettings } from './takes'
 import type { PlayedNote } from './transcribe'
 import type { PracticePlayer } from './WaitPractice'
@@ -28,7 +29,9 @@ export function Recorder({
   player,
   lock,
   openScore,
+  rehearse,
 }: {
+  rehearse: (r: Rehearsal) => void
   input?: InputSource
   player?: PracticePlayer
   lock: (busy: boolean) => void
@@ -235,6 +238,10 @@ export function Recorder({
               {showTakes && take && (
                 <TakeDetail
                   key={take.id}
+                  rehearse={(r) => {
+                    rehearse(r)
+                    modal.current?.close()
+                  }}
                   take={take}
                   busy={busy}
                   retry={() => {
@@ -259,11 +266,13 @@ export function Recorder({
 
 function TakeDetail({
   take: t,
+  rehearse,
   busy,
   retry,
   open,
 }: {
   take: Take
+  rehearse: (r: Rehearsal) => void
   busy: boolean
   retry: () => void
   open: (file: File) => Promise<void>
@@ -329,7 +338,7 @@ function TakeDetail({
       </div>
       <audio controls hidden={reviewing} ref={audio} preload="metadata" src={url(t.id, 'guitar.wav')} />
       {reviewing && data ? (
-        <ReviewPanel data={data} audio={audio} />
+        <ReviewPanel data={data} audio={audio} rehearse={rehearse} />
       ) : (
         <>
           <div className="take-files">

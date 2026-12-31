@@ -97,6 +97,8 @@ export async function library(req: IncomingMessage, res: ServerResponse) {
       return
     }
     if (req.method === 'GET' && song && file) {
+      if (u.searchParams.has('v') && file.time !== Number(u.searchParams.get('v')))
+        throw Error('乐谱文件已更改，请刷新后重试')
       res.setHeader('Content-Type', 'application/octet-stream')
       res.end(read())
       return
