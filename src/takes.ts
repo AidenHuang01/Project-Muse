@@ -13,6 +13,10 @@ import { join } from 'node:path'
 import { detectNotes, draftGp, suggestTab } from './transcribe'
 
 export type Reference = {
+  songId?: string
+  version?: string
+  modified?: number
+  range?: { from: number; to: number }
   title: string
   track: number
   trackName: string

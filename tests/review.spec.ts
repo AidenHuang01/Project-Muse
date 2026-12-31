@@ -1,0 +1,158 @@
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { fixture } from './fixture'
+import { gp } from '../src/score'
+import { wavHeader } from '../src/capture'
+import type { SavedReview } from '../src/review/api'
+const headers = { 'x-muse': '1' }
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+async function sample(request: APIRequestContext, withClock = false) {
+  const bar = Array(4).fill('15.1{h} 12.1 15.2 12.1').join(' ')
+  const s = fixture(
+    String.raw`\title "Review study" \tempo 180 . :16 ` + bar + ' | :16 ' + bar + ' | :1 15.1',
+  )
+  const file = Buffer.from(gp(s))
+  const uploaded = await request.post('/api/import?name=study.gp', { headers, data: file })
+  expect(uploaded.ok()).toBeTruthy()
+  const { id } = await uploaded.json()
+  const song = (await (await request.get('/api/songs')).json()).find((s: { id: string }) => s.id === id)
+  const v = song.versions[0]
+  const notes = Array.from({ length: 33 }, (_, i) => [79, 76, 74, 76][i % 4])
+  const rate = 48000,
+    pcm = new Int16Array(rate * 5.5)
+  for (const [i, n] of notes.entries()) {
+    const hz = 440 * 2 ** ((n - 69) / 12)
+    for (let j = 0; j < rate * 0.11; j++) {
+      pcm[rate * 0.3 + i * 7200 + j] = Math.round(12500 * Math.sin((j * 2 * Math.PI * hz) / rate))
+    }
+  }
+  const wav = Buffer.concat([Buffer.from(wavHeader(rate, pcm.length)), Buffer.from(pcm.buffer)])
+  const reference = withClock
+    ? {
+        songId: id,
+        version: v.name,
+        modified: v.time,
+        title: song.title,
+        track: 0,
+        range: { from: 1, to: 3 },
+        positions: notes.map((_, i) => ({ ms: 300 + i * 150, tick: i * 240, playing: true })),
+      }
+    : { title: 'Different song', track: 0, positions: [] }
+  const meta = { bpm: 60, tuning: [64, 59, 55, 50, 45, 40], reference }
+  const take = await (
+    await request.post('/api/recordings', {
+      headers,
+      data: Buffer.concat([Buffer.from(JSON.stringify(meta) + '\n'), wav]),
+    })
+  ).json()
+  const result = await request.post('/api/recordings?id=' + take.id, { headers, data: '' })
+  expect((await result.json()).notes).toBe(notes.length)
+  return { id, take: take.id as string, wav, file, v }
+}
+async function open(page: Page, take: string) {
+  await page.goto('/')
+  await button(page, '吉他输入').click()
+  await button(page, '录音库').click()
+  await page.getByLabel('选择录音').selectOption(take)
+  await button(page, '演奏复盘').click()
+  await expect(button(page, '分析并保存')).toBeEnabled()
+}
+
+test('analyse a real WAV against a different GP, inspect timing and replay a selected passage across reloads', async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { id, take, wav, file, v } = await sample(request)
+  await open(page, take)
+  const ref = page.getByRole('combobox', { name: '参考乐谱', exact: true })
+  await expect(ref).toHaveValue('')
+  await ref.selectOption(id)
+  await expect(page.getByRole('combobox', { name: '对照音轨', exact: true })).toHaveValue('0')
+  await page.getByLabel('复盘起始小节').fill('1')
+  await page.getByLabel('复盘结束小节').fill('3')
+  await button(page, '分析并保存').click()
+  const download = page.getByRole('link', { name: '报告 JSON' })
+  await expect(download).toBeVisible()
+  const original = (await download.getAttribute('href'))!
+  const saved: SavedReview = await (await request.get(original)).json()
+  expect(saved.comparison).toMatchObject({
+    from: 1,
+    to: 3,
+    bpm: 100,
+    hits: 33,
+    mode: 'free',
+    reliable: true,
+  })
+  expect(saved.comparison?.figures[0]).toMatchObject({ count: 8, bpm: 100 })
+  await expect(page.locator('.rv-figure')).toContainText('勾弦')
+  await expect(page.locator('.rv-table tbody tr')).toHaveCount(33)
+  expect(await page.locator('.take-modal').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  expect(await page.locator('.rv-player').evaluate((el) => el.clientHeight)).toBeLessThan(80)
+  await page.getByLabel('录音回放速度').selectOption('0.5')
+  await button(page, '回听第 2 小节').click()
+  await expect(page.locator('.rv-table tbody tr')).toHaveCount(16)
+  const audio = page.locator('.take-modal audio')
+  await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(2.4)
+  expect(await audio.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(0.5)
+  await button(page, '暂停录音').click()
+  await button(page, '逐拍').click()
+  await expect(page.locator('.rv-bars button')).toHaveCount(8)
+  const box = (await page.locator('.rv-wave canvas').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.48, box.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.1, box.y + 12)
+  await page.mouse.up()
+  expect(Number(await page.getByLabel('起始秒').inputValue())).toBeCloseTo(0.55, 1)
+  expect(Number(await page.getByLabel('结束秒').inputValue())).toBeCloseTo(2.64, 1)
+  await button(page, '循环所选录音').click()
+  await expect(button(page, '暂停录音')).toBeVisible()
+  await audio.evaluate((el: HTMLAudioElement) => (el.currentTime = 3))
+  await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeLessThan(2)
+  await button(page, '暂停录音').click()
+  await ref.selectOption('')
+  await page.getByLabel('等分假设').selectOption('4')
+  await button(page, '分析并保存').click()
+  await expect(page.locator('.rv-stats')).toContainText('假设每拍 4 音')
+  await expect(page.locator('.rv-stats')).toContainText('100BPM')
+  await open(page, take)
+  const history = page.getByLabel('历史报告')
+  await expect(history.locator('option')).toHaveCount(2)
+  await history.selectOption(saved.name)
+  await expect(ref).toHaveValue(id)
+  await expect(download).toHaveAttribute('href', original)
+  await expect(page.locator('.rv-figure')).toContainText('8 组')
+  const get = async (url: string) => (await request.get(url)).body()
+  expect(await (await request.get(original)).json()).toEqual(saved)
+  expect((await get('/api/recordings?id=' + take + '&file=guitar.wav')).equals(wav)).toBeTruthy()
+  expect((await get('/api/file?id=' + id + '&file=' + v.name)).equals(file)).toBeTruthy()
+  expect(errors).toEqual([])
+})
+
+test('recording reference pins the exact version and clock, rejects stale scores and unsafe paths', async ({
+  page,
+  request,
+}) => {
+  const { id, take, v } = await sample(request, true)
+  await open(page, take)
+  await expect(page.getByRole('combobox', { name: '参考乐谱', exact: true })).toHaveValue(id)
+  await expect(page.getByLabel('复盘结束小节')).toHaveValue('3')
+  await expect(page.getByLabel('对齐依据')).toHaveValue('auto')
+  await button(page, '分析并保存').click()
+  await expect(page.locator('.rv-context')).toContainText('跟谱时钟')
+  await page.getByLabel('对齐依据').selectOption('free')
+  await button(page, '分析并保存').click()
+  await expect(page.locator('.rv-context')).toContainText('自由演奏')
+  await page.getByLabel('历史报告').selectOption({ index: 1 })
+  await expect(page.locator('.rv-context')).toContainText('跟谱时钟')
+  await expect(button(page, '分析并保存')).toBeEnabled()
+  const base = '/api/review?take=' + take
+  const invalid = base + '&id=' + id + '&file=' + v.name + '&v=12'
+  expect((await request.post(invalid, { data: {}, headers })).status()).toBe(400)
+  expect((await request.post(base, { data: {} })).status()).toBe(400)
+  expect((await request.get(base + '&name=../notes.json')).status()).toBe(400)
+  expect((await request.get('/api/review?take=..&wave=1')).status()).toBe(400)
+  expect((await request.post(base, { headers, data: { startMs: 900, endMs: 1 } })).status()).toBe(400)
+  expect(await (await request.get(base)).json()).toHaveLength(2)
+})

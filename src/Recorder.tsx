@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { Record, Stop, Waveform, X, DownloadSimple, MusicNotesSimple } from '@phosphor-icons/react'
 import { capture, takeSettings, type InputSource } from './capture'
+import { ReviewPanel } from './review/ReviewPanel'
+import type { NoteFile } from './review'
 import type { Take, TakeSettings } from './takes'
 import type { PlayedNote } from './transcribe'
 import type { PracticePlayer } from './WaitPractice'
@@ -65,6 +67,7 @@ export function Recorder({
     select(t.id)
   }
   async function history() {
+    player?.api.pause()
     if (!backup) setError('')
     setShowTakes(true)
     modal.current?.showModal()
@@ -180,10 +183,12 @@ export function Recorder({
             ? '仅录所选输入 · 最长 ' +
               Math.floor(Math.min(600, (30 * 1024 * 1024) / (input?.ctx.sampleRate || 48000)) / 60) +
               ' 分钟'
-            : stage === '转谱中…'
-              ? '原始 WAV 已存至本机'
-              : message ||
-                (input ? '单音录制 · 停止后自动保存 WAV、音符和 GP 草谱' : '连接输入设备后可录音转谱'))}
+            : stage === '保存中…'
+              ? '正在写入本机录音库，请稍候'
+              : stage === '转谱中…'
+                ? '原始 WAV 已存至本机'
+                : message ||
+                  (input ? '单音录制 · 停止后自动保存 WAV、音符和 GP 草谱' : '连接输入设备后可录音转谱'))}
       </span>
       {backup && !busy && (
         <>
@@ -263,7 +268,8 @@ function TakeDetail({
   retry: () => void
   open: (file: File) => Promise<void>
 }) {
-  const [notes, setNotes] = useState<PlayedNote[]>([])
+  const [data, setData] = useState<NoteFile>()
+  const [reviewing, setReviewing] = useState(false)
   const [error, setError] = useState('')
   const audio = useRef<HTMLAudioElement>(null)
   useEffect(() => {
@@ -271,15 +277,19 @@ function TakeDetail({
     return () => el?.pause()
   }, [])
   useEffect(() => {
-    if (!t.notes) return
-    fetch(url(t.id, 'notes.json'))
+    if (t.notes === undefined) return
+    const controller = new AbortController()
+    fetch(url(t.id, 'notes.json'), { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
         if (!Array.isArray(data.notes)) throw Error('音符数据不可用')
-        setNotes(data.notes)
+        setData(data)
       })
-      .catch((e) => setError(String(e)))
-  }, [t])
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(String(e))
+      })
+    return () => controller.abort()
+  }, [t.id, t.notes])
   async function importDraft() {
     try {
       const r = await fetch(url(t.id, 'draft.gp'))
@@ -295,34 +305,59 @@ function TakeDetail({
   return (
     <>
       <div className="take-meta">
+        <div className="group">
+          <button
+            className={!reviewing ? 'chosen' : ''}
+            aria-pressed={!reviewing}
+            onClick={() => setReviewing(false)}
+          >
+            音符记录
+          </button>
+          <button
+            className={reviewing ? 'chosen' : ''}
+            disabled={!data}
+            aria-pressed={reviewing}
+            onClick={() => setReviewing(true)}
+          >
+            演奏复盘
+          </button>
+        </div>
         <span>{(t.durationMs / 1000).toFixed(1)} 秒</span>
         <span>{t.sampleRate / 1000} kHz</span>
-        <span>{t.bpm} BPM · 4/4</span>
+        <span>转谱网格 {t.bpm} BPM · 4/4</span>
         <span>{t.notes ?? '—'} 个音</span>
       </div>
-      <audio controls ref={audio} preload="metadata" src={url(t.id, 'guitar.wav')} />
-      <div className="take-files">
-        {!!t.tabNotes && (
-          <button className="primary" onClick={importDraft}>
-            <MusicNotesSimple />
-            导入并打开草谱
-          </button>
-        )}
-        {t.notes === undefined && (
-          <button disabled={busy} onClick={retry}>
-            {busy ? '转谱中…' : '重试转谱'}
-          </button>
-        )}
-        {files.map((f) => (
-          <a key={f} href={url(t.id, f)} download={t.id.slice(0, 8) + '-' + f}>
-            <DownloadSimple />
-            {f.split('.')[1].toUpperCase()}
-          </a>
-        ))}
-      </div>
-      {(t.warning || error) && <p className="rec-error">{error || t.warning}</p>}
-      {!!notes.length && <NoteTable notes={notes} audio={audio} setError={setError} />}
-      <code>.library/recordings/{t.id}/</code>
+      <audio controls hidden={reviewing} ref={audio} preload="metadata" src={url(t.id, 'guitar.wav')} />
+      {reviewing && data ? (
+        <ReviewPanel data={data} audio={audio} />
+      ) : (
+        <>
+          <div className="take-files">
+            {!!t.tabNotes && (
+              <button className="primary" onClick={importDraft}>
+                <MusicNotesSimple />
+                导入并打开草谱
+              </button>
+            )}
+            {t.notes === undefined && (
+              <button disabled={busy} onClick={retry}>
+                {busy ? '转谱中…' : '重试转谱'}
+              </button>
+            )}
+            {files.map((f) => (
+              <a key={f} href={url(t.id, f)} download={t.id.slice(0, 8) + '-' + f}>
+                <DownloadSimple />
+                {f.split('.')[1].toUpperCase()}
+              </a>
+            ))}
+          </div>
+          {(t.warning || error) && <p className="rec-error">{error || t.warning}</p>}
+          {data && !!data.notes.length && (
+            <NoteTable notes={data.notes} audio={audio} setError={setError} />
+          )}
+          <code>.library/recordings/{t.id}/</code>
+        </>
+      )}
     </>
   )
 }

@@ -6,6 +6,7 @@ import { importer, Settings } from '@coderline/alphatab'
 import { compare, load } from './score'
 import { revision, type Action } from './revision'
 import { recordings } from './takes'
+import { reviewRequest } from './review/api'
 
 const root = process.env.MUSE_LIBRARY || '.library'
 const gp = /\.gp[34578x]?$/i
@@ -57,6 +58,10 @@ export async function library(req: IncomingMessage, res: ServerResponse) {
     }
     const song = songs.find((s) => s.id === u.searchParams.get('id'))
     const file = song?.versions.find((v) => v.name === u.searchParams.get('file'))
+    if (req.method === 'GET' && u.pathname === '/review') {
+      reply(await reviewRequest(root, u, song, file))
+      return
+    }
     const read = () => readFileSync(join(root, song!.id, file!.name))
     if (song && file && u.pathname === '/diff') {
       const dir = join(root, song.id)
@@ -104,6 +109,10 @@ export async function library(req: IncomingMessage, res: ServerResponse) {
       chunks.push(c)
     }
     const data = Buffer.concat(chunks)
+    if (u.pathname === '/review') {
+      reply(await reviewRequest(root, u, song, file, data))
+      return
+    }
     if (u.pathname === '/recordings') {
       await recordings(root, req, res, u, data)
       return

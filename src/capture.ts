@@ -34,6 +34,7 @@ export function takeSettings(bpm: number, player?: PracticePlayer): TakeSettings
     if (sounding.length >= 4 && sounding.length <= 8 && sounding.every((n) => n >= 12 && n <= 99))
       settings.tuning = sounding
     settings.reference = {
+      ...player.source,
       title: player.api.score!.title,
       track: track.index,
       trackName: track.name,
@@ -70,13 +71,21 @@ export async function capture(
   const limit = Math.min(600 * rate, 30 * 1024 * 1024)
   const blocks: ArrayBuffer[] = []
   const positions = settings.reference?.positions
-  const off = player?.api.playerPositionChanged.on((e) => {
+  function position(tick: number, playing: boolean, seek = false) {
     if (!positions || positions.length >= 12000) return
     const ms = Math.round(1000 * (ctx.currentTime - start))
-    const playing = player.api.playerState === synth.PlayerState.Playing
     const last = positions.at(-1)
-    if (last && !e.isSeek && last.playing === playing && ms - last.ms < 180) return
-    positions.push({ ms, tick: e.currentTick, playing })
+    if (last && !seek && last.playing === playing && tick >= last.tick && ms - last.ms < 100) return
+    positions.push({ ms, tick, playing, seek: seek || undefined })
+  }
+  if (player) position(player.api.tickPosition, player.api.playerState === synth.PlayerState.Playing)
+  const off = player?.api.playerPositionChanged.on((e) => {
+    position(e.currentTick, player.api.playerState === synth.PlayerState.Playing, e.isSeek)
+  })
+  const offState = player?.api.playerStateChanged.on((e) => {
+    // The first playing position is the audible clock. Do not count player
+    // startup or a count-in as elapsed notes.
+    if (e.state !== synth.PlayerState.Playing) position(player.api.tickPosition, false)
   })
   let count = 0,
     done = false
@@ -86,6 +95,7 @@ export async function capture(
     done = true
     window.clearTimeout(timeout)
     off?.()
+    offState?.()
     track.removeEventListener('ended', finish)
     node.port.close()
     node.disconnect()

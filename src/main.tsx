@@ -210,6 +210,11 @@ function App() {
   const url = mode === '原谱' ? original : current
   const before = mode === '优化前' && preview !== null
   const readOnly = before || mode === '原谱'
+  const playingVersion = before
+    ? versions.find((v) => v.name === preview.name)
+    : mode === '原谱'
+      ? versions[0]
+      : file
   const pinned = version && file !== versions.at(-1)
   // Quick comparison repositions notes in the current model, so both sides
   // use its note indices. Only a separately loaded original needs oldNote.
@@ -596,6 +601,12 @@ function App() {
                   api,
                   track,
                   tick: pos.currentTick,
+                  source: playingVersion && {
+                    songId: song.id,
+                    version: playingVersion.name,
+                    modified: playingVersion.time,
+                    range: loop ? { from, to } : undefined,
+                  },
                   onBar: setBar,
                   reset: practiceReset,
                   canWait: !editing && !dialog,

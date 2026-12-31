@@ -17,6 +17,8 @@
 2. 对参考谱先做 inspect、tracks，再用 `npm run --silent tab -- review "<录音目录>" "song.gp" --track 0 --text`。无伴奏用 `--mode free` 自动定位，核对后可用 `--bars 20-24` 评估完整选区。跟谱时用 `--mode playback` 并按实际设备延迟选填 `--latency 60`。同目录 WAV 用于核实滑弦、推弦和部分八度误检。
 3. 去掉 `--text` 输出结构化数据，`--out` 只能写新文件。关注 `warnings`、`comparison.reliable`、`bars`、`figures`、`events` 和 `extra`。引用时间和小节，让演奏者复听。不可用未检出数直接断言漏弹，不可把相对局部节奏的偏差解释成绝对抢拍或拖拍。记录里的 1 弦最细。
 
+网页复盘记录在录音子目录的 reviews/*.json，最新时间戳优先。先核对 take、window、reference、options、comparison.mode 和 reliable，必要时根据用户指定的 GP 重算。逐音信息在 comparison.events，额外起音在 extra，逐拍速度在 beats，重复音型在 figures。命中率包含未检出与待核对的目标，不能用它直接判定演奏水平。不要上传或提交录音和复盘文件。
+
 ## 指法优化
 
 处理电吉他时参考 [guitar-fingering-optimizer](skills/guitar-fingering-optimizer/SKILL.md)。核心代码在技能的 scripts 下，src 下的 CLI、score 和 optimizer 入口直接复用它们。维护代码时保持已安装的本地技能与工作区版本同步。Codex 阅读乐句、声部和技巧后，以 [phrases 参数](skills/guitar-fingering-optimizer/references/parameters.md) 表达意图，优先标注要保护的乐句。禁止为优化使用 --adapt。

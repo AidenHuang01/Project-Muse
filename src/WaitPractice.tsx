@@ -6,6 +6,7 @@ import type { API } from './player'
 import { describe, Motion } from './technique'
 
 export type PracticePlayer = {
+  source?: { songId: string; version: string; modified: number; range?: { from: number; to: number } }
   api: API
   track: number
   tick: number
