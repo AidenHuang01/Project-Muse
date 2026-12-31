@@ -148,7 +148,7 @@ export function Sheet(p: {
     const api = (instance.current = new at.AlphaTabApi(target, settings))
     api.error.on((e) => latest.current.onError(String(e)))
     api.playerReady.on(() => latest.current.onReady?.(api))
-    api.renderFinished.on(() => {
+    api.postRenderFinished.on(() => {
       const saved = anchor.current
       anchor.current = null
       if (saved && target.parentElement) {

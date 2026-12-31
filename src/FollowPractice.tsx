@@ -17,7 +17,8 @@ function heardLabel({ heard, step }: Mark) {
 
 const Results = memo(function Results({ api, marks }: { api: API; marks: Map<number, Mark> }) {
   const [, redraw] = useState(0)
-  useEffect(() => api.renderFinished.on(() => redraw((x) => x + 1)), [api])
+  // The worker sends note bounds separately, after renderFinished.
+  useEffect(() => api.postRenderFinished.on(() => redraw((x) => x + 1)), [api])
   const host = api.settings.player.scrollElement
   if (!(host instanceof HTMLElement)) return null
   const list = Array.from(marks.values())
