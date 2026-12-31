@@ -288,3 +288,68 @@ test('playback counts mistuned and extra attacks at the edges, not just within t
     [320, 2220],
   )
 })
+
+test('a late loop reset cannot create an attack just past the requested phrase or duplicate an early pickup', () => {
+  const score = fixture(
+    String.raw`\title "Loop study" \tempo 150 . :8 2.5 2.5 0.5 0.5 0.5 0.5 0.5 0.5 | :1 0.5`,
+  )
+  const pass = (base: number) =>
+    Array.from({ length: 8 }, (_, i) => ({
+      ms: base + i * 100,
+      tick: 961 + i * 240,
+      playing: true,
+      seek: i === 0,
+    }))
+  const positions = [
+    { ms: 0, tick: 961, playing: false, loop: { startTick: 960, endTick: 2879 } },
+    ...pass(200),
+    ...pass(1010),
+    { ms: 1820, tick: 961, playing: false },
+  ]
+  const notes = [200, 400, 600, 800, 970, 1210, 1410, 1610].map((ms) => tone(45, ms))
+  const input = { ...take(notes, 2000), reference: { ...reference, title: 'Loop study', positions } }
+  const c = review(input, score).comparison!
+  assert.deepEqual(
+    c.bars.map((b) => [b.bar, b.targets, b.hits]),
+    [
+      [1, 4, 4],
+      [1, 4, 4],
+    ],
+  )
+  assert.deepEqual(
+    c.events.map((e) => e.heardMs),
+    notes.map((n) => n.startMs),
+  )
+  assert.deepEqual(c.extra, [])
+  assert.equal(c.events[4].offsetMs, -40)
+  assert.equal(c.events[0].beat, 2)
+  assert.throws(
+    () => clockRuns([{ ms: 0, tick: 0, playing: true, loop: { startTick: 200, endTick: 5 } }], 3000),
+    /循环位置/,
+  )
+})
+test('legacy clock recordings preserve the old bar range, and disabling a new loop releases its end', () => {
+  const s = fixture(String.raw`\title "Sections" \tempo 120 . :4 0.5 2.5 3.5 5.5 | :4 0.1 0.1 0.1 0.1`)
+  const ref = { ...reference, title: 'Sections', range: { from: 1, to: 1 } }
+  const input = take([], 3300)
+  const c = review({ ...input, reference: { ...ref, positions: clock(100) } }, s).comparison!
+  assert.deepEqual(
+    c.events.map((e) => e.bar),
+    [1, 1, 1, 1],
+  )
+  const positions = [
+    { ms: 0, tick: 0, playing: false, loop: { startTick: 0, endTick: 3839 } },
+    ...clock(100).slice(0, 8),
+    { ms: 2100, tick: 3840, playing: true, loop: null },
+    { ms: 2350, tick: 4320, playing: true },
+    { ms: 2600, tick: 4800, playing: true },
+  ]
+  const next = review({ ...input, reference: { ...ref, positions } }, s).comparison!
+  assert.deepEqual(
+    next.bars.map((b) => [b.bar, b.targets]),
+    [
+      [1, 4],
+      [2, 2],
+    ],
+  )
+})

@@ -421,3 +421,53 @@ test('recovers a saved WAV after a failed transcription request without recordin
   await expect(button('演奏复盘')).toBeEnabled()
   expect(await page.evaluate(() => (window as any).requests)).toHaveLength(0)
 })
+
+test('the live playback clock keeps the first note of the following bar out of a loop review', async ({
+  page,
+}) => {
+  await guitarSimulator(page)
+  const score = fixture(
+    String.raw`\title "Looped" \tempo 150 . :1 2.5 | :8 0.5 2.5 3.5 5.5 7.5 5.5 3.5 2.5 | :1 0.1`,
+  )
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'clock.gp',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(gp(score)),
+    })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(page.locator('h1')).toHaveText('Looped')
+  await page.locator('nav button').filter({ hasText: '小节' }).click()
+  await page.getByLabel('起始小节', { exact: true }).fill('2')
+  await page.getByLabel('结束小节', { exact: true }).fill('2')
+  await button('循环练习').click()
+  await button('吉他输入').click()
+  await button('授权并连接').click()
+  await button('开始录音').click()
+  await expect(button('停止录音并转谱')).toBeVisible()
+  await button('播放').click()
+  const pos = async () => +(await page.getByLabel('进度', { exact: true }).inputValue())
+  await expect.poll(pos).toBeGreaterThan(6200)
+  await expect.poll(pos).toBeLessThan(5400)
+  await expect.poll(pos).toBeGreaterThan(5550)
+  await button('暂停').click()
+  await button('停止录音并转谱').click()
+  await expect(page.locator('.rec-status')).toContainText('已保存')
+  await button('录音库').click()
+  const notes = await (
+    await page.request.get(
+      (await page.getByRole('link', { name: 'JSON', exact: true }).getAttribute('href'))!,
+    )
+  ).json()
+  expect(notes.reference.positions[0].loop).toEqual({ startTick: 3840, endTick: 7679 })
+  await button('演奏复盘').click()
+  await button('全部播放记录').click()
+  await button('分析并保存').click()
+  const saved = await (
+    await page.request.get((await page.getByRole('link', { name: '报告 JSON' }).getAttribute('href'))!)
+  ).json()
+  expect(saved.comparison.passes).toBeGreaterThanOrEqual(2)
+  expect(saved.comparison.bars[0]).toMatchObject({ bar: 2, targets: 8 })
+  expect(saved.comparison.events.every((e: { bar: number }) => e.bar === 2)).toBe(true)
+})

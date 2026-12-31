@@ -1,5 +1,5 @@
 import type { PracticePlayer } from './WaitPractice'
-import type { TakeSettings } from './takes'
+import type { RecordedLoop, TakeSettings } from './takes'
 import { synth } from '@coderline/alphatab'
 
 export type InputSource = { stream: MediaStream; ctx: AudioContext }
@@ -71,12 +71,19 @@ export async function capture(
   const limit = Math.min(600 * rate, 30 * 1024 * 1024)
   const blocks: ArrayBuffer[] = []
   const positions = settings.reference?.positions
+  let lastRange: RecordedLoop | null | undefined
   function position(tick: number, playing: boolean, seek = false) {
     if (!positions || positions.length >= 12000) return
     const ms = Math.round(1000 * (ctx.currentTime - start))
     const last = positions.at(-1)
-    if (last && !seek && last.playing === playing && tick >= last.tick && ms - last.ms < 100) return
-    positions.push({ ms, tick, playing, seek: seek || undefined })
+    // Store range changes, not the same boundaries for thousands of ticks.
+    const range = player?.api.playbackRange
+    const changed =
+      !last || range?.startTick !== lastRange?.startTick || range?.endTick !== lastRange?.endTick
+    if (last && !changed && !seek && last.playing === playing && tick >= last.tick && ms - last.ms < 100)
+      return
+    if (changed) lastRange = range ? { startTick: range.startTick, endTick: range.endTick } : null
+    positions.push({ ms, tick, playing, seek: seek || undefined, loop: changed ? lastRange : undefined })
   }
   if (player) position(player.api.tickPosition, player.api.playerState === synth.PlayerState.Playing)
   const off = player?.api.playerPositionChanged.on((e) => {

@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { detectNotes, draftGp, suggestTab } from './transcribe'
 
+export type RecordedLoop = { startTick: number; endTick: number }
 export type Reference = {
   songId?: string
   version?: string
@@ -22,7 +23,7 @@ export type Reference = {
   trackName: string
   speed: number
   startTick: number
-  positions: { ms: number; tick: number; playing: boolean; seek?: boolean }[]
+  positions: { ms: number; tick: number; playing: boolean; seek?: boolean; loop?: RecordedLoop | null }[]
 }
 export type TakeSettings = {
   bpm: number

@@ -108,15 +108,16 @@ export function scoreTimeline(score: Score, track: number, from = 1, to = score.
 }
 
 type Point = Reference['positions'][number]
-type Run = { points: Point[]; endMs: number }
+type Run = { points: Point[]; endMs: number; loop: Point['loop']; reset: boolean }
 
 // Pauses, manual seeks and loop restarts must never produce a fictitious beat
 // between the last tick of one pass and the first tick of the next one.
 export function clockRuns(positions: Point[], durationMs: number) {
   const runs: Run[] = []
   let points: Point[] = []
-  const close = (ms: number) => {
-    if (points.length >= 2) runs.push({ points, endMs: Math.min(points.at(-1)!.ms + 220, ms) })
+  let loop: Point['loop']
+  const close = (ms: number, reset = false) => {
+    if (points.length >= 2) runs.push({ points, endMs: Math.min(points.at(-1)!.ms + 220, ms), loop, reset })
     points = []
   }
   let prevMs = -1
@@ -134,10 +135,22 @@ export function clockRuns(positions: Point[], durationMs: number) {
     if (
       !p.playing ||
       p.seek ||
+      p.loop !== undefined ||
       (last &&
         (p.tick < last.tick || p.ms - last.ms > 650 || p.tick - last.tick > 12 * (p.ms - last.ms) + 120))
     )
-      close(p.ms)
+      close(p.ms, !!p.seek || (!!last && p.tick < last.tick))
+    if (p.loop !== undefined) {
+      check(
+        p.loop === null ||
+          (Number.isInteger(p.loop.startTick) &&
+            Number.isInteger(p.loop.endTick) &&
+            p.loop.startTick >= 0 &&
+            p.loop.endTick >= p.loop.startTick),
+        '循环位置无效',
+      )
+      loop = p.loop
+    }
     if (!p.playing) continue
     if (points.length && (p.ms <= last!.ms || p.tick === last!.tick)) continue
     points.push(p)
@@ -152,9 +165,10 @@ export function timedPassages(
   startMs: number,
   endMs: number,
   latency: number,
+  legacyRange?: Reference['range'],
 ) {
   const passages: Passage[] = []
-  for (const [index, { points, endMs: stop }] of runs.entries()) {
+  for (const [index, { points, endMs: stop, loop, reset }] of runs.entries()) {
     const first = points[0],
       last = points.at(-1)!
     const start = Math.max(startMs, first.ms + latency - 100),
@@ -165,25 +179,45 @@ export function timedPassages(
     for (const target of score.targets) {
       if (target.tick < first.tick - 960) continue
       if (target.tick > last.tick + 1920) break
+      if (loop && (target.tick < loop.startTick || target.tick > loop.endTick)) continue
+      if (
+        loop === undefined &&
+        legacyRange &&
+        (target.bar < legacyRange.from || target.bar > legacyRange.to)
+      )
+        continue
+      if (first.seek && target.tick < first.tick - 2) continue
       while (i < points.length - 1 && points[i].tick < target.tick) i++
       const a = points[i - 1],
         b = points[i]
       const expectedMs = Math.round(
         a.ms + ((target.tick - a.tick) * (b.ms - a.ms)) / (b.tick - a.tick) + latency,
       )
+      // A worker may report the reset a few ms after the end of a loop.
+      // Older recordings didn't save exact loop ticks.
+      if (!loop && reset && target.tick > last.tick && expectedMs >= stop + latency - 25) continue
       if (expectedMs >= start && expectedMs < end) targets.push({ ...target, expectedMs })
     }
     if (!targets.length) continue
     const tail = targets.at(-1)!
     const tailDuration =
       ((tail.end - tail.tick) * (points[i].ms - points[i - 1].ms)) / (points[i].tick - points[i - 1].tick)
-    passages.push({
+    const current: Passage = {
       targets,
       pass: index + 1,
       startMs: Math.max(start, targets[0].expectedMs! - 180),
       endMs: Math.min(end, tail.expectedMs! + Math.max(180, tailDuration)),
       excluded: score.excluded.filter((g) => g.start <= last.tick && g.end >= first.tick),
-    })
+    }
+    const prev = passages.at(-1)
+    if (prev && prev.endMs > current.startMs) {
+      // The lead-in used to catch early attacks may overlap the previous
+      // pass. Put any given attack on just one side of their midpoint.
+      const midpoint = Math.round((prev.targets.at(-1)!.expectedMs! + targets[0].expectedMs!) / 2)
+      const split = Math.max(current.startMs, Math.min(prev.endMs, midpoint))
+      prev.endMs = current.startMs = split
+    }
+    passages.push(current)
   }
   return passages
 }

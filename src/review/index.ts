@@ -102,7 +102,7 @@ export function review(data: NoteFile, score?: Score, options: ReviewOptions = {
   check(!latencyMs || playback, '只有跟谱录音可补偿播放延迟')
   const locate = !playback && from === undefined
   const passages: Passage[] = playback
-    ? timedPassages(timeline, runs, startMs, endMs, latencyMs)
+    ? timedPassages(timeline, runs, startMs, endMs, latencyMs, ref?.range)
     : [{ ...timeline, pass: 1, startMs, endMs }]
   check(passages.length, '播放记录与选定小节没有重叠，请核对音轨、小节或改用自由演奏')
   const attacks = refineAttacks(notes, frames)
