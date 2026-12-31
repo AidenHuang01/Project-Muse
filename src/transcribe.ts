@@ -14,12 +14,12 @@ export type PlayedNote = {
   clarity: number
   estimatedTab?: PositionHint
 }
-type Frame = { ms: number; db: number; midi: number; hz: number; clarity: number }
+export type Frame = { ms: number; db: number; midi: number; hz: number; clarity: number }
 const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
 // Measure the actual PCM with overlapping windows. The UI level meter has
 // too low a sampling frequency for short notes or repeated attacks.
-export async function detectNotes(pcm: Int16Array, rate: number) {
+export async function pitchFrames(pcm: Int16Array, rate: number) {
   const stride = Math.max(1, Math.round(rate / 12000))
   const hzRate = rate / stride
   const samples = new Float32Array(Math.floor(pcm.length / stride))
@@ -45,6 +45,11 @@ export async function detectNotes(pcm: Int16Array, rate: number) {
     const midi = hz >= 48 && hz <= 1600 && clarity >= 0.85 ? Math.round(69 + 12 * Math.log2(hz / 440)) : 0
     frames.push({ ms: Math.round((pos * 1000) / hzRate), db, midi, hz, clarity })
   }
+  return frames
+}
+
+export async function detectNotes(pcm: Int16Array, rate: number) {
+  const frames = await pitchFrames(pcm, rate)
   const duration = Math.round((1000 * pcm.length) / rate)
   const notes: PlayedNote[] = []
   let run: Frame[] = []

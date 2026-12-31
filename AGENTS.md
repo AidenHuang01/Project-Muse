@@ -9,6 +9,14 @@
 5. npm run tab -- export score.json --out revision.gp 导出完整模型。export 只与输入模型比较，手工修改后务必再运行 npm run tab -- diff song.gp revision.gp 和 npm run tab -- validate song.gp revision.gp。退出码 2 表示检测到不一致，1 表示执行失败。before 和 after 依次是弦号、品位、音高。未经授权禁止将改变音乐内容的结果作为优化交付。
 6. 对用户说明调整范围、参数、修改量、无法处理的原因、测试和听检建议。网页自动发现新 .gp 文件，选择历史固定版本后可在版本历史中切换。文件名不要以 original. 开头。
 
+## 录音复盘
+
+用 `.library/recordings/<id>/recording.json` 的 `recordedAt` 转换成本机时间定位录音。未连接播放器时，标题和 `bpm` 可能只是录音时打开的谱和转谱设置，不可据此判断演奏内容或速度。不要提交或上传录音和报告。复盘命令在项目根目录运行，不需要浏览器。
+
+1. 用 `npm run --silent tab -- review "<录音目录>" --text` 读取整体密度。只在确定稳定等分时用 `--seconds 10-15 --subdivision 4` 等参数估算局部速度，说明每拍音数假设。
+2. 对参考谱先做 inspect、tracks，再用 `npm run --silent tab -- review "<录音目录>" "song.gp" --track 0 --text`。无伴奏用 `--mode free` 自动定位，核对后可用 `--bars 20-24` 评估完整选区。跟谱时用 `--mode playback` 并按实际设备延迟选填 `--latency 60`。同目录 WAV 用于核实滑弦、推弦和部分八度误检。
+3. 去掉 `--text` 输出结构化数据，`--out` 只能写新文件。关注 `warnings`、`comparison.reliable`、`bars`、`figures`、`events` 和 `extra`。引用时间和小节，让演奏者复听。不可用未检出数直接断言漏弹，不可把相对局部节奏的偏差解释成绝对抢拍或拖拍。记录里的 1 弦最细。
+
 ## 指法优化
 
 处理电吉他时参考 [guitar-fingering-optimizer](skills/guitar-fingering-optimizer/SKILL.md)。核心代码在技能的 scripts 下，src 下的 CLI、score 和 optimizer 入口直接复用它们。维护代码时保持已安装的本地技能与工作区版本同步。Codex 阅读乐句、声部和技巧后，以 [phrases 参数](skills/guitar-fingering-optimizer/references/parameters.md) 表达意图，优先标注要保护的乐句。禁止为优化使用 --adapt。

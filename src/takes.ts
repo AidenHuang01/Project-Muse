@@ -18,7 +18,7 @@ export type Reference = {
   trackName: string
   speed: number
   startTick: number
-  positions: { ms: number; tick: number; playing: boolean }[]
+  positions: { ms: number; tick: number; playing: boolean; seek?: boolean }[]
 }
 export type TakeSettings = {
   bpm: number
