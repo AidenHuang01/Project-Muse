@@ -99,6 +99,31 @@ test('analyse a real WAV against a different GP, inspect timing and replay a sel
   expect(await page.locator('.take-modal').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   expect(await page.locator('.rv-player').evaluate((el) => el.clientHeight)).toBeLessThan(80)
   await page.getByLabel('录音回放速度').selectOption('0.5')
+  await button(page, '谱上回听').click()
+  await expect(page.locator('.rv-sheet .rv-head.rv-hit')).toHaveCount(33)
+  const mark = page.locator('.rv-head[aria-label*="第 2 小节"]').first()
+  const aligned = () =>
+    mark.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return [...document.querySelectorAll('.rv-sheet svg text')].some((note) => {
+        const b = note.getBoundingClientRect()
+        return (
+          note.textContent === '15' &&
+          Math.abs(b.x + b.width / 2 - box.x - box.width / 2) < 3 &&
+          Math.abs(b.y + b.height / 2 - box.y - box.height / 2) < 6
+        )
+      })
+    })
+  await expect.poll(aligned).toBe(true)
+  await page.setViewportSize({ width: 980, height: 770 })
+  await expect.poll(aligned).toBe(true)
+  await mark.click()
+  await expect(page.locator('.rv-reading')).toContainText('第 2 小节')
+  await expect(page.locator('.rv-head[aria-current]')).toHaveCount(1)
+  await expect(button(page, '下一处需复听')).toBeDisabled()
+  await button(page, '暂停录音').click()
+  await button(page, '统计').click()
+  await page.setViewportSize({ width: 1280, height: 720 })
   await button(page, '回听第 2 小节').click()
   await expect(page.locator('.rv-table tbody tr')).toHaveCount(16)
   const audio = page.locator('.take-modal audio')

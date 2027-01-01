@@ -429,3 +429,101 @@
 .rv-table .rv-current td {
   background: #223832;
 }
+
+.rv-score {
+  display: flex;
+  flex-direction: column;
+  min-height: 285px;
+  height: calc(100% - 39px);
+  margin-top: 8px;
+}
+.rv-keys {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.rv-keys button {
+  margin-left: auto;
+  font-size: 12px;
+}
+.rv-score .rv-hit {
+  color: var(--accent);
+}
+.rv-score .rv-wrong {
+  color: #ff9194;
+}
+.rv-score .rv-missed {
+  color: #f5c473;
+}
+.rv-score .rv-uncertain {
+  color: #cbb6ff;
+}
+.rv-score .rv-time {
+  color: #8dc9ff;
+}
+.rv-reading {
+  justify-content: space-between;
+  margin: 0 0 9px;
+  min-height: 38px;
+  font-size: 12px;
+}
+.rv-reading > div:first-child {
+  flex: 1;
+  min-width: 220px;
+}
+.rv-reading .group svg {
+  font-size: 15px;
+}
+.rv-sheet {
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: #131518;
+  border-radius: 8px;
+  scrollbar-width: thin;
+}
+.rv-pointer {
+  position: absolute;
+  pointer-events: none;
+  border-left: 2px solid #f4f5fc;
+  background: #e4eafa27;
+  border-radius: 2px;
+  z-index: 1;
+}
+.rv-sheet button.rv-head {
+  position: absolute;
+  padding: 0;
+  min-height: 0;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  z-index: 2;
+}
+.rv-sheet button.rv-head:not(:disabled):hover,
+.rv-sheet button.rv-head[aria-current] {
+  border-color: white;
+  background: #ffffff30;
+  z-index: 3;
+}
+.rv-head span {
+  position: absolute;
+  display: block;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  line-height: 14px;
+  background: #131518;
+  border-radius: 3px;
+  min-width: 12px;
+  font-weight: 700;
+}
+@media (max-width: 760px) {
+  .rv-score {
+    height: 450px;
+  }
+  .rv-keys {
+    gap: 7px;
+  }
+}

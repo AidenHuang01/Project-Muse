@@ -4,10 +4,13 @@ import { classify } from '../guitar'
 import { check, scope, type Score } from '../score'
 import type { Technique } from '../technique'
 import type { Reference } from '../takes'
+import { address, type Selection } from '../address'
 
 export const quarter = 960
 
 export type Target = {
+  position: Selection
+  landing?: Selection
   tick: number
   end: number
   bar: number
@@ -75,6 +78,8 @@ export function scoreTimeline(score: Score, track: number, from = 1, to = score.
       }
       const origin = note.hammerPullOrigin
       targets.push({
+        position: address(note.beat, note.index),
+        landing: technique?.landing ? address(technique.landing.beat, technique.landing.index) : undefined,
         tick,
         end,
         bar: number,

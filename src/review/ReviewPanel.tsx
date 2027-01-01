@@ -5,6 +5,7 @@ import type { SavedReview, ScoreMeta, Rehearsal } from './api'
 import type { NoteFile, ReviewOptions } from './index'
 import { ReviewTransport } from './ReviewTransport'
 import { ReviewResults } from './ReviewResults'
+import { ReviewScore } from './ReviewScore'
 import './review.css'
 
 async function request<T>(url: string, opts: RequestInit = {}): Promise<T> {
@@ -75,6 +76,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   const [peaks, setPeaks] = useState<number[]>([])
   const [history, setHistory] = useState<string[]>([])
   const [report, setReport] = useState<SavedReview>()
+  const [scoreView, showScore] = useState(false)
   const [busy, setBusy] = useState('读取录音…')
   const [error, setError] = useState('')
   const [changed, setChanged] = useState(false)
@@ -115,6 +117,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       const entry = catalog.find((s) => s.id === source?.songId)
       select(entry, source?.version)
       setReport(saved)
+      showScore(false)
       setOptions(saved.options)
       setChanged(false)
       if (source && !entry?.versions.some((f) => f.name === source.version && f.time === source.modified)) {
@@ -194,6 +197,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       })
       if (!mounted.current) return
       setReport(result)
+      showScore(false)
       setHistory((prev) => [result.name, ...prev])
       setChanged(false)
     } catch (e) {
@@ -447,16 +451,38 @@ export const ReviewPanel = memo(function ReviewPanel({
                     : ''}
                 </strong>
                 <span>{changed ? '设置已改，以下为上次结果' : '已保存到本机'}</span>
+                {report.reference && report.comparison?.reliable && (
+                  <div className="group">
+                    <button
+                      aria-pressed={!scoreView}
+                      className={scoreView ? '' : 'chosen'}
+                      onClick={() => showScore(false)}
+                    >
+                      统计
+                    </button>
+                    <button
+                      aria-pressed={scoreView}
+                      className={scoreView ? 'chosen' : ''}
+                      onClick={() => showScore(true)}
+                    >
+                      谱上回听
+                    </button>
+                  </div>
+                )}
                 <a download={report.name} href={'/api/' + base + '&name=' + report.name}>
                   <DownloadSimple />
                   报告 JSON
                 </a>
               </div>
-              <ReviewResults
-                report={report}
-                listen={listen}
-                practice={changed || busy ? undefined : practice}
-              />
+              {scoreView && report.reference && report.comparison?.reliable ? (
+                <ReviewScore report={report} audio={audio} listen={listen} />
+              ) : (
+                <ReviewResults
+                  report={report}
+                  listen={listen}
+                  practice={changed || busy ? undefined : practice}
+                />
+              )}
             </>
           ) : (
             <div className="rv-empty">

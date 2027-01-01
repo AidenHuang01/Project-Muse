@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { gp } from '../src/score'
+import { noteAt } from '../src/address'
 import { fixture } from './fixture'
 import { review, type NoteFile } from '../src/review'
 import { scoreTimeline, clockRuns } from '../src/review/timeline'
@@ -65,6 +66,10 @@ test('free performance locates a phrase ignoring the import title, grid BPM, sco
   assert.equal(report.medianAbsMs, 0)
   assert.deepEqual(
     report.events.map((e) => e.midi),
+    pitches,
+  )
+  assert.deepEqual(
+    report.events.map((e) => noteAt(score, e.position).realValue),
     pitches,
   )
   assert.deepEqual(report, review({ ...data, bpm: 300 }, score).comparison)
@@ -215,6 +220,9 @@ test('a single bend and a connected slide each use the entire measured pitch pat
   const opts = { from: 1, to: 2 }
   const c = review(data, score, opts, frames).comparison!
   assert.equal(c.targets, 2)
+  assert.equal(noteAt(score, c.events[1].position).fret, 10)
+  assert.equal(noteAt(score, c.events[1].landing!).fret, 15)
+  assert.equal(c.events[1].landing?.bar, 2)
   assert.deepEqual(
     c.events.map((e) => e.status),
     ['hit', 'hit'],

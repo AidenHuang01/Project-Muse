@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import * as at from '@coderline/alphatab'
 import type { Change } from './score'
 import { annotateChords } from './chords'
+import { address, noteAt, type Selection } from './address'
+export { address, type Selection } from './address'
 export type API = at.AlphaTabApi
 export type Position = {
   currentTime: number
@@ -9,26 +11,6 @@ export type Position = {
   currentTick: number
   endTick: number
   originalTempo: number
-}
-export type Selection = {
-  track: number
-  staff: number
-  bar: number
-  voice: number
-  beat: number
-  note: number
-}
-export function address(b: at.model.Beat, n = 0): Selection {
-  const { voice: v } = b,
-    { bar } = v
-  return {
-    track: bar.staff.track.index,
-    staff: bar.staff.index,
-    bar: bar.index + 1,
-    voice: v.index,
-    beat: b.index,
-    note: n,
-  }
 }
 function configureNotation(settings: at.Settings, profile: at.StaveProfile, scale: number) {
   settings.display.staveProfile = profile
@@ -42,8 +24,7 @@ function markChanges(score: at.model.Score, marks: Selection[] | undefined) {
   const saved = new Map<at.model.Note, at.model.Note['style']>()
   const color = at.model.Color.fromJson('#ffb563')!
   for (const m of marks ?? []) {
-    const note =
-      score.tracks[m.track]?.staves[m.staff]?.bars[m.bar - 1]?.voices[m.voice]?.beats[m.beat]?.notes[m.note]
+    const note = noteAt(score, m)
     if (!note || saved.has(note)) continue
     saved.set(note, note.style)
     const style = new at.model.NoteStyle()
@@ -90,6 +71,8 @@ export function Sheet(p: {
   scale: number
   chords: boolean
   silent?: boolean
+  excerpt?: { from: number; to: number }
+  onLayout?: (a: API) => void
   onLoad?: (api: API) => void
   onReady?: (api: API) => void
   onPlaying?: (v: boolean) => void
@@ -130,6 +113,11 @@ export function Sheet(p: {
       scrollOffsetY: -55,
     })
     settings.display.padding = [28, 28, 28, 60]
+    if (p.excerpt) {
+      settings.display.startBar = p.excerpt.from
+      settings.display.barCount = p.excerpt.to - p.excerpt.from + 1
+      settings.display.padding = [14, 24, 14, 30]
+    }
     configureNotation(settings, p.profile, p.scale)
     // The workspace header already presents title, credits and tuning.
     for (let i = at.NotationElement.ScoreTitle; i <= at.NotationElement.ChordDiagrams; i++)
@@ -149,6 +137,8 @@ export function Sheet(p: {
     api.error.on((e) => latest.current.onError(String(e)))
     api.playerReady.on(() => latest.current.onReady?.(api))
     api.postRenderFinished.on(() => {
+      if (controller.signal.aborted) return
+      latest.current.onLayout?.(api)
       const saved = anchor.current
       anchor.current = null
       if (saved && target.parentElement) {
@@ -192,7 +182,7 @@ export function Sheet(p: {
       api.destroy()
       target.replaceChildren()
     }
-  }, [p.url, p.silent])
+  }, [p.url, p.silent, p.excerpt?.from, p.excerpt?.to])
   useEffect(() => {
     const a = instance.current!
     const updateChords = p.chords !== Boolean(clearChords.current) || p.before !== preview.current

@@ -97,6 +97,8 @@ export function evaluate(passage: Passage, allNotes: PlayedNote[], frames: Frame
         ? next.expectedMs! - expectedMs!
         : Math.min(t.end - t.tick, (next?.tick ?? Infinity) - t.tick) * (timing?.slope ?? 0)
     const event: Event = {
+      position: t.position,
+      landing: t.landing,
       status: 'missed',
       bar: t.bar,
       pass,

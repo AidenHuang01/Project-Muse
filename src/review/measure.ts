@@ -1,6 +1,7 @@
 import type { PlayedNote } from '../transcribe'
 import { median, type Anchor, fitLine, nearby } from './align'
 import { quarter } from './timeline'
+import type { Selection } from '../address'
 
 const round = (value: number) => Math.round(value * 10) / 10
 
@@ -95,6 +96,8 @@ export function beatIntervals(points: (Anchor & { barTick: number; bar: number }
 }
 
 export type Event = {
+  position: Selection
+  landing?: Selection
   bar: number
   pass: number
   tick: number
