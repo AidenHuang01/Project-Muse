@@ -17,9 +17,25 @@ function readable(report: Review) {
       .join(' · '),
   ]
   if (c?.reliable) {
+    if (c.segments.length > 1)
+      for (const s of c.segments)
+        lines.push(
+          [
+            '第 ' + s.pass + ' 段',
+            (s.startMs / 1000).toFixed(2) + '–' + (s.endMs / 1000).toFixed(2) + ' s',
+            s.complete === true ? '完整循环' : s.complete === false ? '部分循环' : '连续播放',
+            s.bpm && s.bpm + ' BPM',
+            '命中 ' + s.hits + '/' + s.targets,
+            s.timed > 0 && '起音偏差中位数 ' + s.medianAbsMs + ' ms',
+            '未配对 ' + s.extraCount,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        )
     for (const f of c.figures)
       lines.push(
         [
+          c.passes > 1 && '第 ' + f.pass + ' 段',
           '小节 ' + f.bar + '–' + f.toBar,
           '每拍 ' + f.slots.length + ' 音 × ' + f.count,
           f.bpm + ' BPM',

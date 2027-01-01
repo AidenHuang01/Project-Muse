@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { Play, Repeat, X } from '@phosphor-icons/react'
 import type { Comparison, Review } from './index'
 import type { Listen } from './ReviewTransport'
@@ -7,7 +7,7 @@ import type { FigureLoop } from './api'
 const section = (a: number, b: number) => (a === b ? '第 ' + a + ' 小节' : '第 ' + a + '–' + b + ' 小节')
 const seconds = (n: number) => (n / 1000).toFixed(2) + ' s'
 const sign = (n?: number, unit = '') => (n == null ? '—' : (n > 0 ? '+' : '') + Math.round(n) + unit)
-const pass = (n: number, c: Comparison) => (c.passes > 1 ? '第 ' + n + ' 遍 · ' : '')
+const pass = (n: number, c: Comparison) => (c.passes > 1 ? '第 ' + n + ' 段 · ' : '')
 const labels = { hit: '命中', missed: '未检出', wrong: '音高偏差', uncertain: '待核对' }
 type DetailProps = { c: Comparison; listen: Listen }
 type Practice = (from: number, to: number, bpm?: number, figure?: FigureLoop) => void
@@ -334,6 +334,94 @@ function EventList({ c, listen, focus, clear }: { focus?: Focus; clear: () => vo
   )
 }
 
+type Segment = Comparison['segments'][number]
+
+function bySegment(c: Comparison | undefined, segment?: Segment): Comparison | undefined {
+  if (!c || !segment) return c
+  const matches = ({ pass }: { pass: number }) => pass === segment.pass
+  const events = c.events.filter(matches)
+  return {
+    ...c,
+    ...segment,
+    passes: 1,
+    segments: [segment],
+    events,
+    matchedNotes: events.filter((e) => e.heardMs !== undefined).length,
+    bars: c.bars.filter(matches),
+    beats: c.beats.filter(matches),
+    figures: c.figures.filter(matches),
+    extra: c.extra.filter(matches),
+  }
+}
+
+function SegmentTable({
+  segments,
+  current,
+  select,
+}: {
+  segments: Segment[]
+  current?: Segment
+  select: (s?: Segment) => void
+}) {
+  const full = segments.filter((s) => s.complete === true).length
+  return (
+    <div className="rv-segments">
+      <div className="rv-row">
+        <strong>分段对比</strong>
+        <span>{full ? '完整循环 ' + full + ' 次 · ' : ''}点时间回听并筛选该段</span>
+        <button aria-pressed={!current} className={!current ? 'chosen' : ''} onClick={() => select()}>
+          全部分段
+        </button>
+      </div>
+      <div className="rv-table">
+        <table>
+          <thead>
+            <tr>
+              <th>段</th>
+              <th>回听 (秒)</th>
+              <th>范围</th>
+              <th>BPM</th>
+              <th>命中</th>
+              <th>偏差 (ms)</th>
+              <th>未配对</th>
+            </tr>
+          </thead>
+          <tbody>
+            {segments.map((s) => (
+              <tr key={s.pass} className={current?.pass === s.pass ? 'rv-current' : ''}>
+                <td>{s.pass}</td>
+                <td>
+                  <button
+                    aria-label={'回听第 ' + s.pass + ' 段'}
+                    aria-pressed={current?.pass === s.pass}
+                    onClick={() => select(s)}
+                  >
+                    <Play weight="fill" />
+                    {(s.startMs / 1000).toFixed(2)}
+                  </button>
+                </td>
+                <td className={s.complete === false ? 'rv-issue' : ''}>
+                  {s.complete === true
+                    ? '完整循环'
+                    : s.complete === false
+                      ? '部分循环'
+                      : section(s.from, s.to)}
+                </td>
+                <td>{s.bpm ?? '—'}</td>
+                <td>
+                  {s.hits}/{s.targets} · {s.hitRate}%
+                </td>
+                <td>{s.medianAbsMs ?? '—'}</td>
+                <td>{s.extraCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 export function ReviewResults({
   report: r,
   listen,
@@ -343,19 +431,22 @@ export function ReviewResults({
   listen: Listen
   practice?: Practice
 }) {
-  const c = r.comparison
+  const [segment, setSegment] = useState<Segment>()
+  const c = useMemo(() => bySegment(r.comparison, segment), [r.comparison, segment])
+  const segments = r.comparison?.segments ?? []
+  const window = segment ?? r.window
   const [focus, select] = useState<Focus>()
   const selected = focus && c?.bars.find((b) => b.bar === focus.bar && b.pass === focus.pass)
   return (
     <>
       <div className="rv-context">
-        {seconds(r.window.startMs)} – {seconds(r.window.endMs)}
+        {seconds(window.startMs)} – {seconds(window.endMs)}
         {c?.reliable && c.from && c.to && (
           <>
             {' '}
             · {section(c.from, c.to)} ·{' '}
             {c.mode === 'playback'
-              ? '跟谱时钟 · ' + c.passes + ' 遍'
+              ? '跟谱时钟 · ' + (segment ? '第 ' + segment.pass + ' 段' : c.passes + ' 段')
               : '自由演奏 · ' + (c.located ? '自动定位' : '指定小节')}
             <LoopLink from={c.from} to={c.to} bpm={c.bpm} practice={practice} />
           </>
@@ -364,7 +455,13 @@ export function ReviewResults({
       {c?.reliable ? (
         <div className="rv-stats">
           <Stat
-            label={c.passes > 1 ? '各遍中位速度' : '估算速度'}
+            label={
+              c.passes > 1
+                ? segments.some((s) => s.complete && s.bpm)
+                  ? '完整循环中位速度'
+                  : '分段中位速度'
+                : '估算速度'
+            }
             value={c.bpm}
             unit="BPM"
             hint={c.anchors + ' 个定位音'}
@@ -389,7 +486,22 @@ export function ReviewResults({
       {r.warnings.length > 0 && <p className="rv-note">{r.warnings.join(' ')}</p>}
       {c?.reliable && (
         <>
-          <Figures c={c} listen={listen} practice={practice} />
+          {segments.length > 1 && (
+            <SegmentTable
+              segments={segments}
+              current={segment}
+              select={(s) => {
+                select(undefined)
+                setSegment(s)
+                if (s) listen(s.startMs)
+              }}
+            />
+          )}
+          {!segments.length || segments.length <= 4 || segment ? (
+            <Figures c={c} listen={listen} practice={practice} />
+          ) : (
+            <p className="rv-note">选择一段查看该段的重复音型。</p>
+          )}
           <SpeedChart c={c} listen={listen} focus={focus} select={select} />
           {selected && (
             <div className="rv-row rv-focus">
@@ -401,7 +513,7 @@ export function ReviewResults({
             </div>
           )}
           <EventList
-            key={focus ? focus.pass + '-' + focus.bar : 'all'}
+            key={focus ? focus.pass + '-' + focus.bar : 'all-' + segment?.pass}
             c={c}
             listen={listen}
             focus={focus}

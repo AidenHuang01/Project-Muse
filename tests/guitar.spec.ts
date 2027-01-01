@@ -429,13 +429,11 @@ test('the live playback clock keeps the first note of the following bar out of a
   const score = fixture(
     String.raw`\title "Looped" \tempo 150 . :1 2.5 | :8 0.5 2.5 3.5 5.5 7.5 5.5 3.5 2.5 | :1 0.1`,
   )
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'clock.gp',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from(gp(score)),
-    })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'clock.gp',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(gp(score)),
+  })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(page.locator('h1')).toHaveText('Looped')
   await page.locator('nav button').filter({ hasText: '小节' }).click()
@@ -470,4 +468,11 @@ test('the live playback clock keeps the first note of the following bar out of a
   expect(saved.comparison.passes).toBeGreaterThanOrEqual(2)
   expect(saved.comparison.bars[0]).toMatchObject({ bar: 2, targets: 8 })
   expect(saved.comparison.events.every((e: { bar: number }) => e.bar === 2)).toBe(true)
+  expect(saved.comparison.segments[0]).toMatchObject({ complete: true, loopTargets: 8 })
+  await expect(page.locator('.rv-segments')).toContainText('完整循环')
+  await button('回听第 1 段').click()
+  await expect(page.locator('.rv-context')).toContainText('第 1 段')
+  await expect(page.locator('.rv-log tbody tr')).toHaveCount(8)
+  await button('全部分段').click()
+  await expect(page.locator('.rv-log tbody tr')).toHaveCount(saved.comparison.targets)
 })

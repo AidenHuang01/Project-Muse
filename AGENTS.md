@@ -19,6 +19,8 @@
 
 网页复盘记录在录音子目录的 reviews/*.json，最新时间戳优先。先核对 take、window、reference、options、comparison.mode 和 reliable，必要时根据用户指定的 GP 重算。逐音信息在 comparison.events，额外起音在 extra，逐拍速度在 beats，重复音型在 figures。命中率包含未检出与待核对的目标，不能用它直接判定演奏水平。不要上传或提交录音和复盘文件。
 
+跟谱录音有多段时还要查看 comparison.segments，pass 是原始播放分段编号，切片后不重排。complete 只表示被录下的播放时钟是否覆盖了选区内的全部循环目标，不能据此判定弹对。完整循环的速度更适合做纵向比较。比较同一乐句前先核对版本、音轨、首尾 tick 和目标数。
+
 ## 指法优化
 
 处理电吉他时参考 [guitar-fingering-optimizer](skills/guitar-fingering-optimizer/SKILL.md)。核心代码在技能的 scripts 下，src 下的 CLI、score 和 optimizer 入口直接复用它们。维护代码时保持已安装的本地技能与工作区版本同步。Codex 阅读乐句、声部和技巧后，以 [phrases 参数](skills/guitar-fingering-optimizer/references/parameters.md) 表达意图，优先标注要保护的乐句。禁止为优化使用 --adapt。

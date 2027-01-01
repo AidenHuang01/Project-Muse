@@ -27,6 +27,7 @@ export type Passage = {
   pass: number
   startMs: number
   endMs: number
+  loopTargets?: number
 }
 
 export function scoreTimeline(score: Score, track: number, from = 1, to = score.masterBars.length) {
@@ -168,6 +169,7 @@ export function timedPassages(
   legacyRange?: Reference['range'],
 ) {
   const passages: Passage[] = []
+  const loopCounts = new Map<string, number>()
   for (const [index, { points, endMs: stop, loop, reset }] of runs.entries()) {
     const first = points[0],
       last = points.at(-1)!
@@ -208,6 +210,16 @@ export function timedPassages(
       startMs: Math.max(start, targets[0].expectedMs! - 180),
       endMs: Math.min(end, tail.expectedMs! + Math.max(180, tailDuration)),
       excluded: score.excluded.filter((g) => g.start <= last.tick && g.end >= first.tick),
+    }
+    if (loop) {
+      // Coverage is about the reference clock, independent of detected notes.
+      const key = loop.startTick + '-' + loop.endTick
+      if (!loopCounts.has(key))
+        loopCounts.set(
+          key,
+          score.targets.filter((t) => t.tick >= loop.startTick && t.tick <= loop.endTick).length,
+        )
+      current.loopTargets = loopCounts.get(key)
     }
     const prev = passages.at(-1)
     if (prev && prev.endMs > current.startMs) {

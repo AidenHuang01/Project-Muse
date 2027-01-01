@@ -408,3 +408,24 @@
 .rv-focus {
   margin-top: 10px;
 }
+
+.rv-segments {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.rv-segments .rv-row button {
+  margin-left: auto;
+  font-size: 12px;
+}
+.rv-segments .rv-table {
+  max-height: 188px;
+}
+.rv-segments th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.rv-table .rv-current td {
+  background: #223832;
+}

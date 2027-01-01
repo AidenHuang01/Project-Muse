@@ -170,6 +170,10 @@ export function evaluate(passage: Passage, allNotes: PlayedNote[], frames: Frame
   return {
     events,
     extra,
+    pass,
+    startMs,
+    endMs,
+    loopTargets: passage.loopTargets,
     bars: perBar(events, pass),
     beats: beatIntervals(pulsePoints, pass),
     figures: repeatedFigures(events),

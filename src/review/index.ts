@@ -111,7 +111,25 @@ export function review(data: NoteFile, score?: Score, options: ReviewOptions = {
   const extra = results.flatMap((r) => r.extra)
   const anchors = results.reduce((s, r) => s + r.anchors, 0)
   const stats = counts(events)
-  const tempos = results.flatMap((r) => (r.bpm ? [r.bpm] : []))
+  const segments = playback
+    ? results.map((r) => ({
+        pass: r.pass,
+        startMs: r.startMs,
+        endMs: r.endMs,
+        from: r.events[0].bar,
+        to: r.events.at(-1)!.bar,
+        firstTick: r.events[0].tick,
+        lastTick: r.events.at(-1)!.tick,
+        loopTargets: r.loopTargets,
+        complete: r.loopTargets === undefined ? undefined : r.loopTargets === r.events.length,
+        ...counts(r.events),
+        anchors: r.anchors,
+        bpm: r.bpm,
+        extraCount: r.extra.length,
+      }))
+    : []
+  const completeTempos = segments.flatMap((s) => (s.complete && s.bpm ? [s.bpm] : []))
+  const tempos = completeTempos.length ? completeTempos : results.flatMap((r) => (r.bpm ? [r.bpm] : []))
   const matchedNotes = events.filter((e) => e.heardMs !== undefined).length
   const reliable =
     playback ||
@@ -142,7 +160,8 @@ export function review(data: NoteFile, score?: Score, options: ReviewOptions = {
       anchors,
       matchedNotes,
       passes: results.length,
-      bpm: reliable && tempos.length ? median(tempos) : undefined,
+      segments,
+      bpm: reliable && tempos.length ? Math.round(median(tempos) * 10) / 10 : undefined,
       ...stats,
       hitRate: reliable ? stats.hitRate : undefined,
       events,

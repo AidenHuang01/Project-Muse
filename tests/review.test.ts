@@ -353,3 +353,37 @@ test('legacy clock recordings preserve the old bar range, and disabling a new lo
     ],
   )
 })
+
+test('segment statistics distinguish interrupted loops from missed notes and use complete runs for tempo', () => {
+  const score = scale()
+  const positions = [
+    { ms: 0, tick: 0, playing: false, loop: { startTick: 0, endTick: 3839 } },
+    ...clock(300).slice(0, 8),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ms: 2300 + i * 300,
+      tick: i * 480,
+      playing: true,
+      seek: i === 0,
+    })),
+    { ms: 3540, tick: 1920, playing: false },
+  ]
+  const notes = [...perform(300), ...perform(2300, 300).slice(0, 5)]
+  notes.splice(5, 1)
+  const data = { ...take(notes, 3900), reference: { ...reference, positions } }
+  const c = review(data, score).comparison!
+  assert.equal(c.segments.length, 2)
+  assert.deepEqual(
+    c.segments.map((s) => [s.complete, s.bpm, s.hits, s.targets, s.loopTargets]),
+    [
+      [true, 120, 7, 8, 8],
+      [false, 100, 5, 5, 8],
+    ],
+  )
+  assert.equal(c.hits, 12)
+  assert.equal(c.targets, 13)
+  assert.equal(c.bpm, 120)
+  const clipped = review(data, score, { startMs: 2300 }).comparison!
+  assert.equal(clipped.segments[0].pass, 2)
+  assert.equal(clipped.bpm, 100)
+  assert.equal(clipped.segments[0].complete, false)
+})
