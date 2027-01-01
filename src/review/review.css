@@ -527,3 +527,18 @@
     gap: 7px;
   }
 }
+
+.rv-link {
+  display: block;
+  width: 100%;
+  background: #101216;
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: 5px;
+  color: var(--accent);
+}
+.rv-heading > button {
+  padding: 0 4px;
+  color: var(--accent);
+  font-size: 12px;
+}

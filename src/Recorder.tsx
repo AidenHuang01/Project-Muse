@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Record, Stop, Waveform, X, DownloadSimple, MusicNotesSimple } from '@phosphor-icons/react'
 import { capture, takeSettings, type InputSource } from './capture'
 import { ReviewPanel } from './review/ReviewPanel'
+import { parseReviewLink, type ReviewLink } from './review/link'
 import type { NoteFile } from './review'
 import type { Rehearsal } from './review/api'
 import type { Take, TakeSettings } from './takes'
@@ -45,6 +46,8 @@ export function Recorder({
   const [takes, setTakes] = useState<Take[]>([])
   const [showTakes, setShowTakes] = useState(false)
   const [selected, select] = useState('')
+  const [link, setLink] = useState<ReviewLink>()
+  const requestId = useRef(0)
   const [error, setError] = useState('')
   const stop = useRef<() => void>(null)
   const modal = useRef<HTMLDialogElement>(null)
@@ -69,7 +72,23 @@ export function Recorder({
     setTakes((prev) => [t, ...prev.filter((s) => s.id !== t.id)])
     select(t.id)
   }
-  async function history() {
+  function clearLink() {
+    if (parseReviewLink(window.location.hash))
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setLink(undefined)
+  }
+  useEffect(() => {
+    function openUrl() {
+      const incoming = parseReviewLink(window.location.hash)
+      if (!incoming || busy || backup) return
+      void history(incoming)
+    }
+    openUrl()
+    window.addEventListener('hashchange', openUrl)
+    return () => window.removeEventListener('hashchange', openUrl)
+  }, [busy, backup])
+  async function history(incoming?: ReviewLink) {
+    const serial = ++requestId.current
     player?.api.pause()
     if (!backup) setError('')
     setShowTakes(true)
@@ -78,7 +97,15 @@ export function Recorder({
       const r = await fetch('/api/recordings')
       if (!r.ok) throw Error('未能获取录音列表')
       const items: Take[] = await r.json()
+      if (requestId.current !== serial || !modal.current?.open) return
       setTakes(items)
+      if (incoming) {
+        if (!items.some((t) => t.id === incoming.take))
+          throw Error('此链接对应的录音不在当前本机录音库中。')
+        setLink(incoming)
+        select(incoming.take)
+        return
+      }
       select((id) => (items.some((t) => t.id === id) ? id : (items[0]?.id ?? '')))
     } catch (e) {
       setError(String(e))
@@ -199,7 +226,7 @@ export function Recorder({
           <button onClick={rescue}>下载 WAV</button>
         </>
       )}
-      <button disabled={busy || !!backup} onClick={history}>
+      <button disabled={busy || !!backup} onClick={() => void history()}>
         <Waveform />
         录音库
       </button>
@@ -207,7 +234,11 @@ export function Recorder({
         ref={modal}
         className="take-modal"
         aria-label="录音库"
-        onClose={() => setShowTakes(false)}
+        onClose={() => {
+          requestId.current++
+          setShowTakes(false)
+          clearLink()
+        }}
         onClick={(e) => {
           if (e.target === modal.current) modal.current.close()
         }}
@@ -226,7 +257,10 @@ export function Recorder({
               <select
                 aria-label="选择录音"
                 value={selected}
-                onChange={(e) => select(e.target.value)}
+                onChange={(e) => {
+                  clearLink()
+                  select(e.target.value)
+                }}
                 disabled={busy}
               >
                 {takes.map((t) => (
@@ -237,7 +271,8 @@ export function Recorder({
               </select>
               {showTakes && take && (
                 <TakeDetail
-                  key={take.id}
+                  key={link ? [take.id, link.name, link.score, link.ms].join('/') : take.id}
+                  link={link}
                   rehearse={(r) => {
                     rehearse(r)
                     modal.current?.close()
@@ -266,19 +301,21 @@ export function Recorder({
 
 function TakeDetail({
   take: t,
+  link,
   rehearse,
   busy,
   retry,
   open,
 }: {
   take: Take
+  link?: ReviewLink
   rehearse: (r: Rehearsal) => void
   busy: boolean
   retry: () => void
   open: (file: File) => Promise<void>
 }) {
   const [data, setData] = useState<NoteFile>()
-  const [reviewing, setReviewing] = useState(false)
+  const [reviewing, setReviewing] = useState(!!link && t.notes !== undefined)
   const [error, setError] = useState('')
   const audio = useRef<HTMLAudioElement>(null)
   useEffect(() => {
@@ -338,7 +375,7 @@ function TakeDetail({
       </div>
       <audio controls hidden={reviewing} ref={audio} preload="metadata" src={url(t.id, 'guitar.wav')} />
       {reviewing && data ? (
-        <ReviewPanel data={data} audio={audio} rehearse={rehearse} />
+        <ReviewPanel data={data} audio={audio} rehearse={rehearse} link={link} />
       ) : (
         <>
           <div className="take-files">

@@ -1,5 +1,13 @@
 import { memo, useEffect, useRef, useState, type RefObject } from 'react'
-import { ChartLineUp, DownloadSimple, MusicNotes, WarningCircle } from '@phosphor-icons/react'
+import {
+  ChartLineUp,
+  DownloadSimple,
+  MusicNotes,
+  WarningCircle,
+  LinkSimple,
+  Check,
+} from '@phosphor-icons/react'
+import { reviewUrl, type ReviewLink } from './link'
 import type { Song } from '../library'
 import type { SavedReview, ScoreMeta, Rehearsal } from './api'
 import type { NoteFile, ReviewOptions } from './index'
@@ -60,9 +68,11 @@ function Seconds({
 export const ReviewPanel = memo(function ReviewPanel({
   data,
   audio,
+  link,
   rehearse,
 }: {
   data: NoteFile
+  link?: ReviewLink
   rehearse: (r: Rehearsal) => void
   audio: RefObject<HTMLAudioElement | null>
 }) {
@@ -80,6 +90,29 @@ export const ReviewPanel = memo(function ReviewPanel({
   const [busy, setBusy] = useState('读取录音…')
   const [error, setError] = useState('')
   const [changed, setChanged] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [manualLink, setManualLink] = useState('')
+  useEffect(() => {
+    if (!copied) return
+    const id = window.setTimeout(() => setCopied(false), 1800)
+    return () => window.clearTimeout(id)
+  }, [copied])
+  async function copyLink() {
+    if (!report || !audio.current) return
+    const url = reviewUrl({
+      take: data.id,
+      name: report.name,
+      score: scoreView,
+      ms: Math.round(audio.current.currentTime * 1000),
+    })
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+      setManualLink('')
+    } catch {
+      setManualLink(url)
+    }
+  }
   const mounted = useRef(false)
   const song = songs.find((s) => s.id === id)
   const file = song?.versions.find((v) => v.name === version)
@@ -107,17 +140,23 @@ export const ReviewPanel = memo(function ReviewPanel({
     setVersion(name)
     if (id !== s?.id || name !== version) setMeta(undefined)
   }
-  async function load(name: string, catalog = songs) {
+  async function load(name: string, catalog = songs, initial?: ReviewLink) {
     setBusy('读取复盘…')
     setError('')
     try {
       const saved = await request<SavedReview>(base + '&name=' + encodeURIComponent(name))
       if (!mounted.current) return
+      if (saved.take !== data.id || saved.name !== name) throw Error('复盘报告与录音不匹配')
       const source = saved.reference
       const entry = catalog.find((s) => s.id === source?.songId)
       select(entry, source?.version)
       setReport(saved)
-      showScore(false)
+      showScore(!!initial?.score && !!saved.reference && !!saved.comparison?.reliable)
+      if (initial && audio.current) {
+        audio.current.pause()
+        audio.current.currentTime = Math.min(initial.ms, data.durationMs) / 1000
+      }
+      setManualLink('')
       setOptions(saved.options)
       setChanged(false)
       if (source && !entry?.versions.some((f) => f.name === source.version && f.time === source.modified)) {
@@ -144,7 +183,9 @@ export const ReviewPanel = memo(function ReviewPanel({
         setSongs(catalog)
         setHistory(names)
         setPeaks(peaks)
-        if (names.length) return load(names[0], catalog)
+        if (link && !names.includes(link.name)) {
+          setError('此链接指向的报告已移除。可从历史报告中选择其他版本，或重新分析。')
+        } else if (names.length) return load(link?.name ?? names[0], catalog, link)
         const s = recordingScore(catalog, ref)
         select(s, ref?.version)
         setOptions(s ? { track: ref?.track, ...ref?.range } : {})
@@ -160,7 +201,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       mounted.current = false
       controller.abort()
     }
-  }, [base, ref])
+  }, [base, ref, link])
   useEffect(() => {
     if (!query) return
     const control = new AbortController()
@@ -197,6 +238,7 @@ export const ReviewPanel = memo(function ReviewPanel({
       })
       if (!mounted.current) return
       setReport(result)
+      setManualLink('')
       showScore(false)
       setHistory((prev) => [result.name, ...prev])
       setChanged(false)
@@ -424,6 +466,11 @@ export const ReviewPanel = memo(function ReviewPanel({
                   value={report?.name ?? ''}
                   onChange={(e) => void load(e.target.value)}
                 >
+                  {!report && (
+                    <option value="" disabled>
+                      选择历史报告
+                    </option>
+                  )}
                   {history.map((name) => (
                     <option key={name} value={name}>
                       {stamp(name)}
@@ -473,7 +520,31 @@ export const ReviewPanel = memo(function ReviewPanel({
                   <DownloadSimple />
                   报告 JSON
                 </a>
+                <button
+                  aria-label="复制本机复盘链接"
+                  title="复制本机链接，包含当前报告、视图和回听时间"
+                  onClick={() => void copyLink()}
+                >
+                  {copied ? (
+                    <>
+                      <Check />
+                      已复制
+                    </>
+                  ) : (
+                    <LinkSimple />
+                  )}
+                </button>
               </div>
+              {manualLink && (
+                <input
+                  readOnly
+                  autoFocus
+                  className="rv-link"
+                  aria-label="本机复盘链接"
+                  value={manualLink}
+                  onFocus={(e) => e.target.select()}
+                />
+              )}
               {scoreView && report.reference && report.comparison?.reliable ? (
                 <ReviewScore report={report} audio={audio} listen={listen} />
               ) : (

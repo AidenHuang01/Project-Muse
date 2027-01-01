@@ -42,6 +42,7 @@ import { Sheet, type API, type Position, type Selection } from './player'
 import { GuitarInput } from './GuitarInput'
 import { TempoControls, displayTempo, percentage, tempoSpeed } from './TempoControls'
 import type { Rehearsal } from './review/api'
+import { parseReviewLink } from './review/link'
 import { targetAt } from './guitar'
 import type { Song } from './library'
 import '@fontsource-variable/geist'
@@ -154,7 +155,14 @@ function App() {
     [dialog, setDialog] = useState(''),
     [error, setError] = useState(''),
     [drag, setDrag] = useState(false)
-  const [showGuitar, setShowGuitar] = useState(false)
+  const [showGuitar, setShowGuitar] = useState(() => !!parseReviewLink(window.location.hash))
+  useEffect(() => {
+    const onLink = () => {
+      if (parseReviewLink(window.location.hash)) setShowGuitar(true)
+    }
+    window.addEventListener('hashchange', onLink)
+    return () => window.removeEventListener('hashchange', onLink)
+  }, [])
   const [recording, setRecording] = useState(false)
   const [practiceReset, setPracticeReset] = useState(0)
   function exitPractice() {

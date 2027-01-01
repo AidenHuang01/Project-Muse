@@ -250,3 +250,53 @@ test('reopen the exact take reference, loop a figure or bar and play at a precis
   await button(page, '停止').click()
   expect(errors).toEqual([])
 })
+
+test('a local link pins the saved report and WAV position, opens paused and never requests an input', async ({
+  page,
+  request,
+}) => {
+  const { take } = await sample(request, true)
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      ;(window as any).usedInput = true
+      throw Error('unexpected microphone')
+    }
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          ;(window as any).copied = text
+        },
+      },
+    })
+  })
+  await open(page, take)
+  await button(page, '分析并保存').click()
+  await button(page, '谱上回听').click()
+  const audio = page.locator('.take-modal audio')
+  await audio.evaluate((el: HTMLAudioElement) => (el.currentTime = 2.77))
+  await expect(page.locator('.rv-reading')).toContainText('第 2 小节')
+  await button(page, '复制本机复盘链接').click()
+  const copied = await page.evaluate(() => (window as any).copied as string)
+  const name = await page.getByLabel('历史报告').inputValue()
+  expect(new URL(copied).hash).toBe('#review/' + take + '/' + name + '/score/2770')
+  await button(page, '统计').click()
+  await button(page, '分析并保存').click()
+  await expect(page.getByLabel('历史报告').locator('option')).toHaveCount(2)
+  await button(page, '关闭录音库').click()
+  await page.goto(copied)
+  await expect(page.locator('.rv-reading')).toContainText('第 2 小节')
+  await page.reload()
+  await expect(page.getByLabel('历史报告')).toHaveValue(name)
+  await expect(page.locator('.rv-reading')).toContainText('第 2 小节')
+  expect(await audio.evaluate((el: HTMLAudioElement) => [el.currentTime, el.paused])).toEqual([2.77, true])
+  expect(await page.evaluate(() => !!(window as any).usedInput)).toBe(false)
+  await button(page, '关闭录音库').click()
+  await expect.poll(() => new URL(page.url()).hash).toBe('')
+  const missing = '1700000000000-00000000-0000-0000-0000-000000000000.json'
+  await page.goto(copied.replace(name, missing))
+  await expect(page.getByRole('alert')).toContainText('此链接指向的报告已移除')
+  await expect(page.locator('.rv-stats')).toHaveCount(0)
+  await page.getByLabel('历史报告').selectOption(name)
+  await expect(page.locator('.rv-stats')).toContainText('100BPM')
+})
