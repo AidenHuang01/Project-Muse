@@ -395,3 +395,30 @@ test('segment statistics distinguish interrupted loops from missed notes and use
   assert.equal(clipped.bpm, 100)
   assert.equal(clipped.segments[0].complete, false)
 })
+
+test('a bend and slide three minutes into 44.1 kHz audio align to the same frames as 48 kHz', async () => {
+  const score = fixture(String.raw`\title "Long recording" . :2 12.3{b (0 4 0)} 10.2{sl} | :1 15.2`)
+  const path = [67, 68, 69, 68, 67, 69, 70, 71, 72, 73, 74]
+  for (const rate of [44100, 48000]) {
+    const skip = 180
+    const length = rate / 5
+    const pcm = new Int16Array(rate * skip + length * path.length)
+    for (let i = 0; i < path.length * length; i++) {
+      const hz = 440 * 2 ** ((path[Math.floor(i / length)] - 69) / 12)
+      pcm[skip * rate + i] = Math.round(14000 * Math.sin((i * 2 * Math.PI * hz) / rate))
+    }
+    const frames = await pitchFrames(pcm, rate)
+    const notes = await detectNotes(pcm, rate)
+    const data = { ...take(notes, 182200), sampleRate: rate }
+    const c = review(data, score, { from: 1, to: 2 }, frames).comparison!
+    assert.equal(frames.length, 18220)
+    assert.equal(frames[18000].ms, 180000)
+    assert.equal(frames[18000].midi, path[0])
+    assert.ok(Math.abs(notes[0].startMs - 180000) <= 10)
+    assert.deepEqual(
+      c.events.map((e) => e.status),
+      ['hit', 'hit'],
+    )
+    assert.ok(c.events.every((e) => Number.isFinite(e.levelDb)))
+  }
+})

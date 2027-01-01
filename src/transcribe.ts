@@ -30,20 +30,24 @@ export async function pitchFrames(pcm: Int16Array, rate: number) {
   }
   const size = 512
   const detector = PitchDetector.forFloat32Array(size)
-  const hop = Math.round(hzRate / 100)
   const frames: Frame[] = []
   const win = new Float32Array(size)
-  for (let pos = 0; pos < samples.length; pos += hop) {
+  // Anchor each 10 ms boundary to the sample clock. Rounding the interval
+  // once at 44.1 kHz drifts by 136 ms per minute after downsampling.
+  for (let index = 0; ; index++) {
+    const pos = Math.round((index * hzRate) / 100)
+    if (pos >= samples.length) break
+    const end = Math.min(samples.length, Math.round(((index + 1) * hzRate) / 100))
     if (frames.length % 350 === 0) await new Promise<void>((resolve) => setImmediate(resolve))
     const from = pos - size / 2
     if (from < 0 || from + size > samples.length) win.fill(0)
     win.set(samples.subarray(Math.max(0, from), from + size), Math.max(0, -from))
     let energy = 0
-    for (let j = 0; j < hop; j++) energy += (samples[pos + j] ?? 0) ** 2
-    const db = 10 * Math.log10(energy / hop)
+    for (let j = pos; j < end; j++) energy += samples[j] ** 2
+    const db = 10 * Math.log10(energy / (end - pos))
     const [hz, clarity] = db > -60 ? detector.findPitch(win, hzRate) : [0, 0]
     const midi = hz >= 48 && hz <= 1600 && clarity >= 0.85 ? Math.round(69 + 12 * Math.log2(hz / 440)) : 0
-    frames.push({ ms: Math.round((pos * 1000) / hzRate), db, midi, hz, clarity })
+    frames.push({ ms: index * 10, db, midi, hz, clarity })
   }
   return frames
 }
